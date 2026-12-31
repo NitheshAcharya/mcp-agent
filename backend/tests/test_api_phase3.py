@@ -6,13 +6,9 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
-from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session
 
 from app.core.config import Settings, settings
-from app.db.session import reset_database_engine
-from app.main import create_app
+from app.db.session import Session
 from app.models.entities import (
     ActivityLog,
     ExecutionJob,
@@ -22,11 +18,13 @@ from app.models.entities import (
 )
 
 API = "/api/v1"
-SECRET_PASSWORD = "super-secret-db-password-xyz"
-SECRET_DSN = f"postgresql://postgres:{SECRET_PASSWORD}@db.example.supabase.co:5432/postgres"
+SECRET_PASSWORD = "super-secret-value-xyz"
 
 
 def _seed_mcp_servers(db_session: Session) -> dict[str, MCPServer]:
+    from app.storage.memory_store import reset_memory_store
+
+    reset_memory_store(seed_catalog=False)
     github = MCPServer(
         name="GitHub MCP",
         description="Inspect repositories, issues, and pull requests.",
@@ -60,53 +58,32 @@ def _seed_mcp_servers(db_session: Session) -> dict[str, MCPServer]:
         capabilities=["frames", "tokens"],
         verified_status="community",
     )
-    db_session.add_all([github, postgres, figma])
-    db_session.commit()
     for srv in (github, postgres, figma):
-        db_session.refresh(srv)
+        db_session.add(srv)
+    db_session.commit()
     return {"github": github, "postgres": postgres, "figma": figma}
 
 
 # ---------------------------------------------------------------------------
-# 1. Database configuration normalization & masked repr
+# 1. Settings masked repr (secrets never leaked)
 # ---------------------------------------------------------------------------
 
 
-def test_database_url_normalization_and_masked_repr() -> None:
-    cfg_postgres = Settings(
+def test_settings_masked_repr() -> None:
+    cfg = Settings(
         _env_file=None,
-        database_url=f"postgres://user:{SECRET_PASSWORD}@host:5432/db",
-        supabase_anon_key="anon-secret-value",
-        supabase_service_role_key="service-secret-value",
+        openai_api_key="sk-secret-openai-key",
+        local_agent_token="agent-secret-token",
     )
-    assert cfg_postgres.normalized_database_url == (
-        f"postgresql+psycopg://user:{SECRET_PASSWORD}@host:5432/db"
-    )
-    assert cfg_postgres.is_database_configured is True
-
-    cfg_postgresql = Settings(
-        _env_file=None,
-        database_url=f"postgresql://user:{SECRET_PASSWORD}@host:5432/db",
-    )
-    assert cfg_postgresql.normalized_database_url == (
-        f"postgresql+psycopg://user:{SECRET_PASSWORD}@host:5432/db"
-    )
-
-    cfg_empty = Settings(_env_file=None, database_url="   ")
-    assert cfg_empty.normalized_database_url == ""
-    assert cfg_empty.is_database_configured is False
-
-    rendered = repr(cfg_postgres)
-    assert SECRET_PASSWORD not in rendered
-    assert "anon-secret-value" not in rendered
-    assert "service-secret-value" not in rendered
-    assert "database_url=<configured>" in rendered
-    assert "supabase_anon_key=<configured>" in rendered
-    assert "supabase_service_role_key=<configured>" in rendered
+    rendered = repr(cfg)
+    assert "sk-secret-openai-key" not in rendered
+    assert "agent-secret-token" not in rendered
+    assert "openai_api_key=<configured>" in rendered
+    assert "local_agent_token=<configured>" in rendered
 
 
 # ---------------------------------------------------------------------------
-# 2. Health check: connected, not_configured, unavailable
+# 2. Health check (in-memory session store)
 # ---------------------------------------------------------------------------
 
 
@@ -118,50 +95,8 @@ def test_health_check_connected(client: TestClient) -> None:
     assert body["service"] == settings.app_name
     assert body["version"] == settings.app_version
     assert body["environment"] == settings.app_env
-    assert body["database"] == {
-        "configured": True,
-        "status": "connected",
-        "message": "Database connection verified.",
-    }
-
-
-def test_health_check_not_configured(monkeypatch: pytest.MonkeyPatch) -> None:
-    reset_database_engine()
-    monkeypatch.setattr(settings, "database_url", "")
-
-    app = create_app()
-    with TestClient(app) as test_client:
-        response = test_client.get(f"{API}/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "degraded"
-    assert body["database"]["configured"] is False
-    assert body["database"]["status"] == "not_configured"
-
-
-def test_health_check_unavailable_sanitizes_credentials(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    reset_database_engine()
-    monkeypatch.setattr(settings, "database_url", SECRET_DSN)
-
-    def _boom() -> None:
-        raise OperationalError("SELECT 1", {}, Exception(f"connection failed for {SECRET_DSN}"))
-
-    monkeypatch.setattr("app.db.session.get_engine", _boom)
-
-    app = create_app()
-    with TestClient(app) as test_client:
-        response = test_client.get(f"{API}/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "degraded"
     assert body["database"]["configured"] is True
-    assert body["database"]["status"] == "unavailable"
-    assert SECRET_PASSWORD not in response.text
-    assert SECRET_DSN not in response.text
+    assert body["database"]["status"] == "connected"
 
 
 # ---------------------------------------------------------------------------
@@ -281,7 +216,7 @@ def test_project_deletion_cascade_and_preservation_rules(
     assert retained_job.project_id is None
 
     # Activity logs (including project_deleted) are retained in DB & global /activity.
-    logs = list(db_session.execute(select(ActivityLog)).scalars().all())
+    logs = list(db_session.workspace.activity_logs.values())
     assert any(log.event_type == "project_deleted" and log.project_id is None for log in logs)
     assert any(log.event_type == "project_created" and log.project_id is None for log in logs)
 
@@ -526,56 +461,3 @@ def test_jobs_read_only_list_get_and_404(client: TestClient, db_session: Session
     post_resp = client.post(f"{API}/jobs", json={"job_type": "installation"})
     assert post_resp.status_code == 405
     assert post_resp.json()["error"]["code"] == "http_error"
-
-
-# ---------------------------------------------------------------------------
-# 10. Database OperationalError returns sanitized 503 database_unavailable
-# ---------------------------------------------------------------------------
-
-
-def test_operational_error_returns_sanitized_503(
-    client: TestClient,
-    db_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def _fail_execute(*_args: object, **_kwargs: object) -> None:
-        raise OperationalError(
-            "SELECT * FROM projects",
-            {},
-            Exception(f"password authentication failed for {SECRET_DSN}"),
-        )
-
-    monkeypatch.setattr(Session, "execute", _fail_execute)
-
-    response = client.get(f"{API}/projects")
-    assert response.status_code == 503
-    body = response.json()
-    assert body["error"]["code"] == "database_unavailable"
-    assert SECRET_PASSWORD not in response.text
-    assert SECRET_DSN not in response.text
-
-
-# ---------------------------------------------------------------------------
-# 11. Unconfigured database returns 503 database_not_configured
-# ---------------------------------------------------------------------------
-
-
-def test_unconfigured_database_returns_503(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.core.auth import get_current_user
-    from tests.conftest import TEST_USER
-
-    reset_database_engine()
-    monkeypatch.setattr(settings, "database_url", "")
-
-    app = create_app()
-    app.dependency_overrides[get_current_user] = lambda: TEST_USER
-    with TestClient(app) as test_client:
-        for path in (
-            f"{API}/projects",
-            f"{API}/mcp-servers",
-            f"{API}/jobs",
-            f"{API}/activity",
-        ):
-            response = test_client.get(path)
-            assert response.status_code == 503
-            assert response.json()["error"]["code"] == "database_not_configured"

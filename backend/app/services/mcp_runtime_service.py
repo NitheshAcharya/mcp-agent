@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy.orm import Session
+from app.db.session import Session
 
 from app.core.errors import AppError, BadRequestError
 from app.models.entities import CONNECTION_STATUSES, Installation, MCPServer, SetupPlan

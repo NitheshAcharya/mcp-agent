@@ -11,11 +11,10 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import settings
+from app.db.session import Session
 from app.models.entities import (
     ActivityLog,
     ExecutionJob,

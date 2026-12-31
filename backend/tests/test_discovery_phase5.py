@@ -11,14 +11,13 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, select
-from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.errors import (
     MalformedRegistryResponseError,
     RegistryTimeoutError,
     RegistryUnavailableError,
 )
+from app.db.session import Session
 from app.main import create_app
 from app.models.entities import ActivityLog, MCPServer, ProjectRecommendation
 from app.modules.mcp_discovery.cache import DiscoveryCache

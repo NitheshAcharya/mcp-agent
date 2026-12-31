@@ -1,6 +1,7 @@
 """FastAPI application entrypoint for Universal MCP Agent."""
 
 import logging
+import uuid
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -11,6 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.errors import AppError
+from app.storage.memory_store import active_session_id
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +100,16 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def session_isolation_middleware(request: Request, call_next):
+        raw_sid = (request.headers.get("x-session-id") or "").strip()[:128]
+        session_id = raw_sid if raw_sid else f"ephemeral-{uuid.uuid4()}"
+        token = active_session_id.set(session_id)
+        try:
+            return await call_next(request)
+        finally:
+            active_session_id.reset(token)
 
     _register_exception_handlers(app)
     app.include_router(api_router, prefix=settings.api_v1_prefix)

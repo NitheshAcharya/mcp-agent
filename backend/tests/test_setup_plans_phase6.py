@@ -8,9 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, select
-from sqlalchemy.orm import Session, sessionmaker
 
+from app.db.session import Session
 from app.models.entities import (
     ActivityLog,
     ExecutionJob,

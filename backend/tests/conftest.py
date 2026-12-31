@@ -1,69 +1,32 @@
-"""Shared pytest fixtures using isolated in-memory SQLite databases."""
+"""Shared pytest fixtures using isolated in-memory session storage."""
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Generator
-from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, event
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from app.core.auth import AuthenticatedUser, get_current_user
-from app.db.base import Base
-from app.db.session import configure_database_for_testing, reset_database_engine
 from app.main import create_app
-
-TEST_USER_ID = uuid.UUID("11111111-1111-1111-1111-111111111111")
-TEST_USER = AuthenticatedUser(
-    id=TEST_USER_ID,
-    email="test-user@example.com",
-    full_name="Test User",
-)
+from app.storage.memory_store import MemorySession, active_session_id, reset_memory_store
 
 
-@pytest.fixture()
-def sqlite_engine() -> Generator[Engine, None, None]:
-    """Create a fresh in-memory SQLite engine with foreign keys enabled."""
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-        future=True,
-    )
-
-    @event.listens_for(engine, "connect")
-    def _set_sqlite_pragma(dbapi_connection: Any, _connection_record: Any) -> None:
-        cursor = dbapi_connection.cursor()
-        try:
-            cursor.execute("PRAGMA foreign_keys=ON")
-        finally:
-            cursor.close()
-
-    Base.metadata.create_all(bind=engine)
-    configure_database_for_testing(engine)
+@pytest.fixture(autouse=True)
+def isolated_memory_store() -> Generator[None, None, None]:
+    """Reset the in-memory store before and after every test."""
+    reset_memory_store(seed_catalog=True)
+    token = active_session_id.set("test-session")
     try:
-        yield engine
+        yield
     finally:
-        reset_database_engine()
-        Base.metadata.drop_all(bind=engine)
-        engine.dispose()
+        active_session_id.reset(token)
+        reset_memory_store(seed_catalog=True)
 
 
 @pytest.fixture()
-def db_session(sqlite_engine: Engine) -> Generator[Session, None, None]:
-    """Yield a direct SQLAlchemy session for seeding and database assertions."""
-    factory = sessionmaker(
-        bind=sqlite_engine,
-        autoflush=False,
-        autocommit=False,
-        expire_on_commit=False,
-        class_=Session,
-    )
-    session = factory()
+def db_session() -> Generator[MemorySession, None, None]:
+    """Yield an in-memory session handle for seeding and store assertions."""
+    session = MemorySession(session_id="test-session")
     try:
         yield session
     finally:
@@ -71,12 +34,8 @@ def db_session(sqlite_engine: Engine) -> Generator[Session, None, None]:
 
 
 @pytest.fixture()
-def client(sqlite_engine: Engine) -> Generator[TestClient, None, None]:
-    """Yield a FastAPI TestClient wired to the isolated SQLite test database."""
+def client() -> Generator[TestClient, None, None]:
+    """Yield a FastAPI TestClient wired to the isolated in-memory store."""
     app = create_app()
-    app.dependency_overrides[get_current_user] = lambda: TEST_USER
-    try:
-        with TestClient(app) as test_client:
-            yield test_client
-    finally:
-        app.dependency_overrides.clear()
+    with TestClient(app, headers={"X-Session-Id": "test-session"}) as test_client:
+        yield test_client

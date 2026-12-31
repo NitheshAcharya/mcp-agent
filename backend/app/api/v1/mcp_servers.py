@@ -4,10 +4,8 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
 
-from app.core.auth import CurrentUser
-from app.db.session import get_db
+from app.db.session import Session, get_db
 from app.schemas.mcp_servers import McpServerRead
 from app.services import repositories
 
@@ -19,7 +17,6 @@ DbSession = Annotated[Session, Depends(get_db)]
 @router.get("", response_model=list[McpServerRead])
 def list_mcp_servers(
     db: DbSession,
-    _current_user: CurrentUser,
     category: str | None = None,
     verified_status: str | None = None,
     search: str | None = None,
@@ -41,7 +38,6 @@ def list_mcp_servers(
 def get_mcp_server(
     server_id: uuid.UUID,
     db: DbSession,
-    _current_user: CurrentUser,
 ) -> McpServerRead:
     server = repositories.get_mcp_server(db, server_id)
     return McpServerRead.model_validate(server)

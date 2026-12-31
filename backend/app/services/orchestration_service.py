@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy.orm import Session
+from app.db.session import Session
 
 from app.ai.providers import AIProvider, get_provider
 from app.core.errors import AppError, ConflictError

@@ -8,13 +8,12 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from app.db.session import Session
 
 from app.ai.schemas.analysis import ProjectAnalysisRead, ProjectAnalyzeRequest
 from app.ai.services.analysis_service import AnalysisService
 from app.core.errors import AppError, BadRequestError
-from app.models.entities import Installation, SetupPlan
+from app.models.entities import SetupPlan
 from app.schemas.discovery import DiscoverProjectRequest
 from app.schemas.execution import CreateExecutionJobRequest
 from app.schemas.guided_setup import (
@@ -358,8 +357,6 @@ class GuidedSetupService:
         self,
         db: Session,
         request: GuidedStartRequest,
-        *,
-        user_id: uuid.UUID | None = None,
     ) -> GuidedStartResponse:
         """Step 1 -> 2: Understand goal, create/update project, analyze, and discover MCPs."""
         env = get_environment_readiness(db, analysis_service=self._analysis_service)
@@ -375,7 +372,7 @@ class GuidedSetupService:
             )
 
         if request.project_id is not None:
-            project = repositories.get_project(db, request.project_id, user_id=user_id)
+            project = repositories.get_project(db, request.project_id)
             if request.goal and request.goal != project.development_goal:
                 from app.schemas.projects import ProjectUpdate
 
@@ -386,7 +383,6 @@ class GuidedSetupService:
                         natural_language_prompt=request.goal,
                         development_goal=request.goal,
                     ),
-                    user_id=user_id,
                 )
         else:
             project = repositories.create_project(
@@ -399,7 +395,6 @@ class GuidedSetupService:
                     natural_language_prompt=request.goal,
                     development_goal=request.goal,
                 ),
-                user_id=user_id,
             )
 
         analysis_orm = self._analysis_service.analyze_and_persist(
@@ -421,7 +416,7 @@ class GuidedSetupService:
 
         installations = {
             str(inst.server_id): inst
-            for inst in db.scalars(select(Installation)).all()
+            for inst in db.store.installations.values()
         }
 
         recommendations: list[GuidedRecommendationItem] = []

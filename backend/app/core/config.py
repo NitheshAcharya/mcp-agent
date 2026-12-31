@@ -1,4 +1,4 @@
-"""Application configuration loaded from environment variables."""
+"""Application configuration loaded from environment variables (no database or user auth)."""
 
 from pathlib import Path
 
@@ -27,23 +27,10 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    # Supabase PostgreSQL (no authentication in Version 1)
-    supabase_url: str = ""
-    supabase_anon_key: str = Field(default="", repr=False)
-    supabase_service_role_key: str = Field(default="", repr=False)
-    database_url: str = Field(default="", repr=False)
-
-    # Database connection pool and runtime tuning
-    db_pool_size: int = 5
-    db_max_overflow: int = 10
-    db_connect_timeout: int = 5
-    db_echo: bool = False
-    db_disable_prepared_statements: bool = False
-
-    # Default local device identifier used for single-machine installations (V1)
+    # Default local device identifier used for single-machine installations
     default_device_id: str = "local-dev"
 
-    # AI Providers (local Ollama and cloud OpenAI)
+    # AI Providers (local Ollama and cloud OpenAI-compatible)
     ai_default_provider: str = "ollama"
     ai_request_timeout_seconds: float = 60.0
     ollama_base_url: str = "http://127.0.0.1:11434"
@@ -59,29 +46,13 @@ class Settings(BaseSettings):
     mcp_registry_max_pages: int = 2
     mcp_registry_page_limit: int = 30
 
-    # Local Agent WebSocket authentication (Phase 7)
+    # Local Agent WebSocket authentication (required for secure agent communication)
     local_agent_token: str = Field(default="", repr=False)
     local_agent_heartbeat_interval_seconds: float = 15.0
 
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
-
-    @property
-    def normalized_database_url(self) -> str:
-        """Return a SQLAlchemy-compatible database URL without mutating raw config."""
-        raw = self.database_url.strip()
-        if not raw:
-            return ""
-        if raw.startswith("postgres://"):
-            return "postgresql+psycopg://" + raw[len("postgres://") :]
-        if raw.startswith("postgresql://"):
-            return "postgresql+psycopg://" + raw[len("postgresql://") :]
-        return raw
-
-    @property
-    def is_database_configured(self) -> bool:
-        return bool(self.normalized_database_url)
 
     @property
     def is_openai_configured(self) -> bool:
@@ -92,18 +63,10 @@ class Settings(BaseSettings):
         return bool(self.local_agent_token.strip())
 
     def __repr__(self) -> str:
-        db_state = "<configured>" if self.is_database_configured else "<unset>"
-        anon_state = "<configured>" if self.supabase_anon_key else "<unset>"
-        service_state = "<configured>" if self.supabase_service_role_key else "<unset>"
         openai_state = "<configured>" if self.is_openai_configured else "<unset>"
         agent_token_state = "<configured>" if self.is_local_agent_auth_configured else "<unset>"
         return (
-            f"Settings(app_name={self.app_name!r}, app_env={self.app_env!r}, "
-            f"backend_host={self.backend_host!r}, backend_port={self.backend_port!r}, "
-            f"api_v1_prefix={self.api_v1_prefix!r}, database_url={db_state}, "
-            f"supabase_anon_key={anon_state}, supabase_service_role_key={service_state}, "
-            f"default_device_id={self.default_device_id!r}, "
-            f"ai_default_provider={self.ai_default_provider!r}, "
+            f"Settings(app_env={self.app_env!r}, "
             f"openai_api_key={openai_state}, "
             f"local_agent_token={agent_token_state})"
         )

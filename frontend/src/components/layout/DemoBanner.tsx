@@ -55,8 +55,8 @@ export function DemoBanner() {
     tone = 'danger';
   } else {
     message =
-      'Connected to FastAPI & PostgreSQL — Persistence, AI requirement analysis, MCP Registry discovery, setup planning & approval, and outbound Local Agent execution are active.';
-    tone = 'success';
+      'Session-Only Workspace — Refreshing the page starts a fresh workspace. Backend in-memory data clears on server restart; Local Agent authentication remains active.';
+    tone = 'info';
   }
 
   const BannerIcon = tone === 'warning' || tone === 'danger' ? AlertTriangleIcon : InfoIcon;

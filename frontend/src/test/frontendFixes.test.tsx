@@ -123,11 +123,9 @@ describe('DemoBanner', () => {
     render(<DemoBanner />);
 
     const banner = screen.getByRole('status');
-    expect(banner).toHaveTextContent(/Connected to FastAPI & PostgreSQL/i);
-    expect(banner).toHaveTextContent(/AI requirement analysis/i);
-    expect(banner).toHaveTextContent(/MCP Registry discovery/i);
-    expect(banner).toHaveTextContent(/setup planning & approval/i);
-    expect(banner).toHaveTextContent(/outbound Local Agent execution/i);
+    expect(banner).toHaveTextContent(/Session-Only Workspace/i);
+    expect(banner).toHaveTextContent(/fresh workspace/i);
+    expect(banner).toHaveTextContent(/Local Agent authentication/i);
     expect(banner.textContent?.toLowerCase()).not.toContain('reserved for later phases');
     expect(screen.getByRole('button', { name: /Hide banner/i })).toBeInTheDocument();
   });

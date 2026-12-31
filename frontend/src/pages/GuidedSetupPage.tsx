@@ -67,7 +67,11 @@ const STEPS = [
   { num: 5, label: 'Approve & install' },
 ] as const;
 
-export const GUIDED_INITIAL_GOAL_KEY = 'uma:guided_initial_goal';
+let pendingGuidedGoal: string | null = null;
+
+export function setPendingGuidedGoal(goal: string): void {
+  pendingGuidedGoal = goal;
+}
 
 export function GuidedSetupPage(): ReactElement {
   const { activeProject, navigate, selectProject, refreshAll } = useAppState();
@@ -146,11 +150,11 @@ export function GuidedSetupPage(): ReactElement {
     [activeProject?.id, refreshAll, selectProject],
   );
 
-  // Pick up goal forwarded from DashboardPage
+  // Pick up goal forwarded from DashboardPage in memory
   useEffect(() => {
-    const queued = window.sessionStorage.getItem(GUIDED_INITIAL_GOAL_KEY);
-    if (queued && queued.trim()) {
-      window.sessionStorage.removeItem(GUIDED_INITIAL_GOAL_KEY);
+    if (pendingGuidedGoal && pendingGuidedGoal.trim()) {
+      const queued = pendingGuidedGoal;
+      pendingGuidedGoal = null;
       setGoalInput(queued);
       void runStart(queued);
     }

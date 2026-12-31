@@ -8,12 +8,10 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
-from sqlalchemy.orm import Session
 
-from app.core.auth import CurrentUser
 from app.core.config import settings
 from app.core.errors import AppError
-from app.db.session import get_db, get_session_factory, is_database_available_for_use
+from app.db.session import Session, get_db, get_session_factory, is_database_available_for_use
 from app.schemas.execution import AgentsStatusResponse
 from app.services import execution_service, mcp_runtime_service, repositories
 from app.services.agent_hub import agent_hub, verify_agent_token
@@ -44,7 +42,7 @@ def _format_os_info(raw_os_info: Any) -> str:
 
 
 @router.get("/status", response_model=AgentsStatusResponse)
-def get_agents_status(db: DbSession, _current_user: CurrentUser) -> AgentsStatusResponse:
+def get_agents_status(db: DbSession) -> AgentsStatusResponse:
     """Return persisted local companion agents merged with live WebSocket state."""
     return execution_service.get_agents_status(db, hub=agent_hub)
 

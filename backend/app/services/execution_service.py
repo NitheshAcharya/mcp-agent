@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy.orm import Session
+from app.db.session import Session
 
 from app.core.config import settings
 from app.core.errors import BadRequestError, ConflictError, ResourceNotFoundError

@@ -2,77 +2,22 @@ import { useCallback, useEffect, useState } from 'react';
 import type { SelectedServerSummary } from '../types';
 
 /**
- * Frontend-only draft of MCP servers selected for setup planning.
- * Persisted in sessionStorage so Discover, Recommendations and Setup Plans
- * can collaborate without touching backend persistence or database schemas.
+ * Frontend-only in-memory draft of MCP servers selected for setup planning.
+ * Cleared automatically on browser refresh (no sessionStorage/localStorage).
  */
-const STORAGE_KEY = 'umcp.setup-plan-draft.v1';
-
 type DraftState = Record<string, SelectedServerSummary[]>;
 
 const listeners = new Set<() => void>();
 let memoryState: DraftState | null = null;
 
-function sanitizeSummary(value: unknown): SelectedServerSummary | null {
-  if (!value || typeof value !== 'object') return null;
-  const candidate = value as Record<string, unknown>;
-  if (typeof candidate.id !== 'string' || !candidate.id.trim()) return null;
-  if (typeof candidate.name !== 'string' || !candidate.name.trim()) return null;
-  return {
-    id: candidate.id,
-    name: candidate.name,
-    ...(typeof candidate.packageName === 'string' && candidate.packageName.trim()
-      ? { packageName: candidate.packageName }
-      : {}),
-  };
-}
-
-function sanitizeState(value: unknown): DraftState {
-  if (!value || typeof value !== 'object') return {};
-  const clean: DraftState = {};
-  for (const [projectId, entries] of Object.entries(
-    value as Record<string, unknown>,
-  )) {
-    if (!projectId || !Array.isArray(entries)) continue;
-    const seen = new Set<string>();
-    const servers: SelectedServerSummary[] = [];
-    for (const entry of entries) {
-      const summary = sanitizeSummary(entry);
-      if (!summary || seen.has(summary.id)) continue;
-      seen.add(summary.id);
-      servers.push(summary);
-    }
-    if (servers.length > 0) {
-      clean[projectId] = servers;
-    }
-  }
-  return clean;
-}
-
 function readState(): DraftState {
   if (memoryState) return memoryState;
-  if (typeof window === 'undefined') {
-    memoryState = {};
-    return memoryState;
-  }
-  try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
-    memoryState = raw ? sanitizeState(JSON.parse(raw)) : {};
-  } catch {
-    memoryState = {};
-  }
+  memoryState = {};
   return memoryState;
 }
 
 function writeState(next: DraftState): void {
   memoryState = next;
-  if (typeof window !== 'undefined') {
-    try {
-      window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Storage can be unavailable in privacy mode; in-memory state still works.
-    }
-  }
   for (const listener of listeners) {
     listener();
   }

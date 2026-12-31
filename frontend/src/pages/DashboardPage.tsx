@@ -31,7 +31,7 @@ import './dashboard.css';
 import { useAppState, useProjectInsights } from '../hooks';
 import { getErrorMessage, isExecutionJobActive } from '../services';
 import type { Project } from '../types';
-import { GUIDED_INITIAL_GOAL_KEY } from './GuidedSetupPage';
+import { setPendingGuidedGoal } from './GuidedSetupPage';
 
 const PROMPT_EXAMPLES: ReadonlyArray<{ label: string; prompt: string }> = [
   {
@@ -338,10 +338,7 @@ export function DashboardPage(): ReactElement {
                     variant="secondary"
                     disabled={!isBackendReady || !promptInput.trim() || isMutating}
                     onClick={() => {
-                      window.sessionStorage.setItem(
-                        GUIDED_INITIAL_GOAL_KEY,
-                        promptInput.trim(),
-                      );
+                      setPendingGuidedGoal(promptInput.trim());
                       setPromptInput('');
                       navigate('guided');
                     }}

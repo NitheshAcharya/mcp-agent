@@ -6,10 +6,8 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, Query
-from sqlalchemy.orm import Session
 
-from app.core.auth import CurrentUser
-from app.db.session import get_db
+from app.db.session import Session, get_db
 from app.schemas.mcp_health import (
     McpCredentialsStatusResponse,
     McpCredentialUpdateRequest,
@@ -18,7 +16,6 @@ from app.schemas.mcp_health import (
     McpToolsDiscoverRequest,
     McpToolsListResponse,
 )
-from app.services import repositories
 from app.services.mcp_runtime_service import McpRuntimeService, get_mcp_runtime_service
 
 router = APIRouter()
@@ -32,7 +29,6 @@ async def trigger_server_health_check(
     server_id: uuid.UUID,
     db: DbSession,
     service: RuntimeServiceDep,
-    _current_user: CurrentUser,
     payload: Annotated[McpHealthTriggerRequest | None, Body()] = None,
     device_id: str | None = Query(default=None),
 ) -> McpServerHealthResponse:
@@ -50,7 +46,6 @@ def get_server_health(
     server_id: uuid.UUID,
     db: DbSession,
     service: RuntimeServiceDep,
-    _current_user: CurrentUser,
     device_id: str | None = Query(default=None),
     history_limit: int = Query(default=20, ge=1, le=100),
 ) -> McpServerHealthResponse:
@@ -68,7 +63,6 @@ async def reconnect_server(
     server_id: uuid.UUID,
     db: DbSession,
     service: RuntimeServiceDep,
-    _current_user: CurrentUser,
     payload: Annotated[McpHealthTriggerRequest | None, Body()] = None,
     device_id: str | None = Query(default=None),
 ) -> McpServerHealthResponse:
@@ -86,14 +80,11 @@ async def get_server_credentials(
     server_id: uuid.UUID,
     db: DbSession,
     service: RuntimeServiceDep,
-    current_user: CurrentUser,
     agent_id: Annotated[str | None, Query()] = None,
     project_id: Annotated[uuid.UUID | None, Query()] = None,
     device_id: Annotated[str | None, Query()] = None,
 ) -> McpCredentialsStatusResponse:
     """Return non-secret credential requirement presence status for an MCP server."""
-    if project_id is not None:
-        repositories.assert_project_owner(db, project_id, current_user.id)
     return await service.get_credentials_status(
         db,
         server_id,
@@ -109,13 +100,10 @@ async def update_server_credential(
     payload: McpCredentialUpdateRequest,
     db: DbSession,
     service: RuntimeServiceDep,
-    current_user: CurrentUser,
     project_id: Annotated[uuid.UUID | None, Query()] = None,
     device_id: Annotated[str | None, Query()] = None,
 ) -> McpCredentialsStatusResponse:
     """Forward a credential directly to the Local Agent OS keyring (never persisted)."""
-    if project_id is not None:
-        repositories.assert_project_owner(db, project_id, current_user.id)
     return await service.update_credential(
         db,
         server_id,
@@ -130,7 +118,6 @@ async def discover_server_tools(
     server_id: uuid.UUID,
     db: DbSession,
     service: RuntimeServiceDep,
-    _current_user: CurrentUser,
     payload: Annotated[McpToolsDiscoverRequest | None, Body()] = None,
     device_id: str | None = Query(default=None),
 ) -> McpToolsListResponse:
@@ -148,7 +135,6 @@ def list_server_tools(
     server_id: uuid.UUID,
     db: DbSession,
     service: RuntimeServiceDep,
-    _current_user: CurrentUser,
     device_id: str | None = Query(default=None),
 ) -> McpToolsListResponse:
     """Return persisted discovered MCP tools for a server."""

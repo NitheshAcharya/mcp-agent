@@ -195,7 +195,7 @@ export function McpCredentialsModal({
           <span>
             <strong>Local-only secret storage:</strong> Secrets are stored
             locally in your OS credential manager via the Local Agent and are{' '}
-            <strong>never</strong> stored in Supabase or browser storage.
+            <strong>never</strong> stored in backend memory or browser storage.
           </span>
         </div>
 

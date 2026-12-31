@@ -21,21 +21,24 @@ Allow users to describe what they want to accomplish in plain English instead of
 5. **Real MCP connection verification & tool discovery** using the official `mcp` Python SDK.
 6. **AI tool orchestration** with schema validation, SHA-256 approval binding, and plain-English result summaries.
 
-## Lightweight Prototype Storage (Zero-Config Local + Optional Supabase)
+## Session-Only Storage (No Login, No Supabase, No Persistent Database)
 
-A real external database is **not required** to run this prototype:
+This prototype runs **without user accounts, without Supabase, and without any persistent database**:
 
-- **Default Prototype Mode (`DATABASE_URL=sqlite:///./data/universal_mcp_agent.db`)**: Automatically creates the local SQLite database file and seeds the baseline verified MCP server catalog on first start — zero external setup required.
-- **Production Mode (`DATABASE_URL=postgresql://...`)**: Point `DATABASE_URL` to Supabase PostgreSQL at any time; all SQLAlchemy repositories and REST contracts remain identical.
+- **No login required**: Open the dashboard directly without signup or authentication redirects.
+- **No Supabase or SQL database**: All project, analysis, recommendation, setup plan, execution job, and orchestration data is stored **strictly in backend memory**, isolated per browser session via the `X-Session-Id` header.
+- **Refreshing starts a fresh workspace**: Reloading the browser generates a new in-memory `X-Session-Id` and clears frontend state, giving you a fresh empty workspace.
+- **Backend restart clears all server memory**: Restarting the FastAPI server clears all in-memory session and runtime data.
+- **Local Agent authentication is preserved**: `LOCAL_AGENT_TOKEN` is still required in `backend/.env` and `local-agent/.env` so only your authorized Local Companion Agent can connect over WebSocket (`/api/v1/agents/ws`). Never expose `LOCAL_AGENT_TOKEN` to the frontend.
 
 ## Architecture Overview
 
 ```text
 Frontend (React + Vite)
-   │  HTTP / REST (JSON)
+   │  HTTP / REST (JSON + ephemeral X-Session-Id)
    ▼
-Backend (Python + FastAPI)  ◄────►  Local SQLite (default) or Supabase PostgreSQL
-   │  Authenticated Outbound WebSocket (JSON-RPC)
+Backend (Python + FastAPI)  ◄────►  In-Memory SessionStore (cleared on restart)
+   │  Authenticated Outbound WebSocket (LOCAL_AGENT_TOKEN)
    ▼
 Local Agent (Python)
    └── Safe npm/pypi/docker/remote adapters, OS keyring secrets, MCP SDK health & tool calls
@@ -46,9 +49,8 @@ Local Agent (Python)
 | Directory | Stack | Responsibility |
 | --- | --- | --- |
 | `frontend/` | React, Vite, TypeScript | Beginner-friendly Dashboard, 5-step Guided Setup Assistant, AI Agent Workspace, Integrations & Tool Inspector, Activity History, and Settings. |
-| `backend/` | Python, FastAPI | Core API, AI requirement analysis, MCP discovery & recommendations, setup planning, Local Agent WebSocket hub, and AI task orchestration. |
+| `backend/` | Python, FastAPI | Core API, session-isolated in-memory store, AI requirement analysis, MCP discovery & recommendations, setup planning, Local Agent WebSocket hub, and AI task orchestration. |
 | `local-agent/` | Python | Lightweight local companion running on the user's machine to install approved MCP servers, store credentials in OS keyring, verify MCP connections, and execute approved tools. |
-| `database/` | SQLite / Supabase PostgreSQL | SQL migrations, schema definitions, and seed data for projects, MCP catalogs, analyses, plans, jobs, health checks, tools, and orchestration runs. |
 | `docs/` | Markdown | Architecture decision records, API specifications, and developer guides. |
 
 ### Backend Modular Layout

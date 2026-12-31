@@ -15,10 +15,6 @@ import openai
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import Engine, select
-from sqlalchemy.dialects import postgresql
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.schema import CreateTable
 
 from app.ai.analyzer.prompt_builder import build_user_prompt
 from app.ai.analyzer.validator import validate_and_normalize_analysis
@@ -28,13 +24,11 @@ from app.ai.providers.openai_provider import OpenAIProvider
 from app.ai.schemas.analysis import RequirementAnalysis
 from app.ai.services.analysis_service import AnalysisService, get_analysis_service
 from app.core.config import settings
+from app.db.session import Session
 from app.main import create_app
 from app.models.entities import ActivityLog, ProjectAnalysis
 
 API = "/api/v1"
-REPO_ROOT = Path(__file__).resolve().parents[2]
-MIGRATION_0002 = REPO_ROOT / "database" / "supabase" / "migrations" / "0002_project_analyses.sql"
-SCHEMA_SQL = REPO_ROOT / "database" / "supabase" / "schemas" / "schema.sql"
 
 FAKE_OPENAI_KEY = "sk-test-super-secret-openai-key-987654"
 REACT_PORTFOLIO_PROMPT = (

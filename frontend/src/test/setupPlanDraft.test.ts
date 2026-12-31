@@ -72,15 +72,14 @@ describe('useSetupPlanDraft', () => {
     expect(projectTwo.result.current.selectedServers).toEqual([]);
   });
 
-  it('persists the draft to sessionStorage', () => {
+  it('does not persist the draft to sessionStorage (session-only memory)', () => {
     const { result } = renderHook(() => useSetupPlanDraft('project-1'));
 
     act(() => {
       result.current.addServer(GITHUB);
     });
 
-    const raw = window.sessionStorage.getItem('umcp.setup-plan-draft.v1');
-    expect(raw).not.toBeNull();
-    expect(JSON.parse(raw ?? '{}')).toEqual({ 'project-1': [GITHUB] });
+    expect(result.current.selectedServers).toEqual([GITHUB]);
+    expect(window.sessionStorage.getItem('umcp.setup-plan-draft.v1')).toBeNull();
   });
 });

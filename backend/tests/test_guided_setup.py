@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from app.db.session import Session
 
 from app.ai.providers.base import (
     AIProvider,
@@ -303,9 +303,8 @@ def test_guided_status_failed_returns_recovery_hints(
     db_session: Session,
 ) -> None:
     from app.models.entities import ExecutionJob, Project
-    from tests.conftest import TEST_USER_ID
 
-    project = Project(name="Recovery Demo", description="Demo", user_id=TEST_USER_ID)
+    project = Project(name="Recovery Demo", description="Demo")
     db_session.add(project)
     db_session.flush()
 

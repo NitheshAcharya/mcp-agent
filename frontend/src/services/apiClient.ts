@@ -8,11 +8,27 @@ export const API_BASE_URL = RAW_API_BASE.replace(/\/+$/, '');
 
 const DEFAULT_TIMEOUT_MS = 10000;
 
-type AuthTokenProvider = () => string | null;
-let authTokenProvider: AuthTokenProvider | null = null;
+function createSessionId(): string {
+  if (
+    typeof globalThis !== 'undefined' &&
+    globalThis.crypto &&
+    typeof globalThis.crypto.randomUUID === 'function'
+  ) {
+    return globalThis.crypto.randomUUID();
+  }
+  return `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
-export function setAuthTokenProvider(provider: AuthTokenProvider | null): void {
-  authTokenProvider = provider;
+// Ephemeral in-memory session identifier — cleared automatically on page reload.
+let currentSessionId = createSessionId();
+
+export function getSessionId(): string {
+  return currentSessionId;
+}
+
+export function resetSessionId(): string {
+  currentSessionId = createSessionId();
+  return currentSessionId;
 }
 
 export class ApiError extends Error {
@@ -91,11 +107,8 @@ export async function apiRequest<T>(
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
+    'X-Session-Id': currentSessionId,
   };
-  const token = authTokenProvider?.();
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
   let serializedBody: string | undefined;
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';

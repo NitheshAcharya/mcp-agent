@@ -1,16 +1,10 @@
-"""Zero-config local prototype MCP catalog seeding for SQLite prototype storage."""
+"""Baseline verified MCP server catalog for in-memory session storage."""
 
 from __future__ import annotations
 
-import uuid
 from typing import Any
 
-from sqlalchemy import Engine, select
-from sqlalchemy.orm import Session
-
-from app.models.entities import MCPServer
-
-_DEFAULT_CATALOG: tuple[dict[str, Any], ...] = (
+DEFAULT_CATALOG: tuple[dict[str, Any], ...] = (
     {
         "name": "github",
         "title": "GitHub",
@@ -144,14 +138,3 @@ _DEFAULT_CATALOG: tuple[dict[str, Any], ...] = (
         },
     },
 )
-
-
-def seed_catalog_if_empty(engine: Engine) -> None:
-    """Populate baseline verified MCP servers when starting with an empty local store."""
-    with Session(engine) as session:
-        existing = session.scalar(select(MCPServer.id).limit(1))
-        if existing is not None:
-            return
-        for item in _DEFAULT_CATALOG:
-            session.add(MCPServer(id=uuid.uuid4(), **item))
-        session.commit()

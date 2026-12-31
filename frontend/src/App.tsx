@@ -1,7 +1,6 @@
 import type { ReactElement } from 'react';
-import { AuthScreen } from './components/auth/AuthScreen';
 import { AppShell } from './components/layout';
-import { AppStateProvider, AuthProvider, useAppState, useAuth } from './hooks';
+import { AppStateProvider, useAppState } from './hooks';
 import { ActivityPage } from './pages/ActivityPage';
 import { AgentWorkspacePage } from './pages/AgentWorkspacePage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -38,38 +37,12 @@ function ActivePageView(): ReactElement {
   }
 }
 
-function AuthenticatedApp(): ReactElement {
-  const { isLoading, session } = useAuth();
-
-  if (isLoading) {
-    return (
-      <div className="auth-page">
-        <div className="auth-card" style={{ textAlign: 'center' }}>
-          <p className="auth-subtitle" style={{ margin: 0 }}>
-            Checking authentication session…
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!session) {
-    return <AuthScreen />;
-  }
-
+export default function App(): ReactElement {
   return (
     <AppStateProvider>
       <AppShell>
         <ActivePageView />
       </AppShell>
     </AppStateProvider>
-  );
-}
-
-export default function App(): ReactElement {
-  return (
-    <AuthProvider>
-      <AuthenticatedApp />
-    </AuthProvider>
   );
 }

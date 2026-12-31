@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 
-from sqlalchemy.orm import Session
+from app.db.session import Session
 
 from app.ai.analyzer.requirement_analyzer import RequirementAnalyzer
 from app.ai.analyzer.validator import AnalysisValidationError
