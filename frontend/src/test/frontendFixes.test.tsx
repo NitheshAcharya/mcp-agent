@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DemoBanner } from '../components/layout/DemoBanner';
+import { deriveAgentState } from '../components/dashboard/dashboardMeta';
 import type { AppStateContextValue } from '../hooks';
 import { IntegrationsPage } from '../pages/IntegrationsPage';
 import { McpDiscoverPage } from '../pages/McpDiscoverPage';
@@ -206,5 +207,45 @@ describe('Page heading hierarchy and key UI elements', () => {
     expect(
       screen.getByRole('heading', { name: /Backend & Database Status/i }),
     ).toBeInTheDocument();
+  });
+
+  it('deriveAgentState distinguishes not_configured, configured offline, auth_failed, and connected', () => {
+    expect(
+      deriveAgentState(
+        { configured: false, connected_count: 0, auth_status: 'not_configured', agents: [] },
+        false,
+        null,
+      ).kind,
+    ).toBe('not_configured');
+
+    expect(
+      deriveAgentState(
+        { configured: true, connected_count: 0, auth_status: 'configured', agents: [] },
+        false,
+        null,
+      ).kind,
+    ).toBe('offline');
+
+    expect(
+      deriveAgentState(
+        {
+          configured: true,
+          connected_count: 0,
+          auth_status: 'auth_failed',
+          auth_error: 'Token mismatch',
+          agents: [],
+        },
+        false,
+        null,
+      ),
+    ).toMatchObject({ kind: 'auth_failed', label: 'Auth failed', detail: 'Token mismatch' });
+
+    expect(
+      deriveAgentState(
+        { configured: true, connected_count: 1, auth_status: 'connected', agents: [] },
+        false,
+        null,
+      ).kind,
+    ).toBe('online');
   });
 });

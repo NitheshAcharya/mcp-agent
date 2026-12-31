@@ -25,6 +25,7 @@ ExecutionJobStatus = Literal[
 ]
 
 LocalAgentStatus = Literal["online", "offline", "busy"]
+AgentAuthStatus = Literal["not_configured", "configured", "auth_failed", "connected"]
 
 
 class CreateExecutionJobRequest(BaseModel):
@@ -59,4 +60,6 @@ class AgentsStatusResponse(BaseModel):
 
     online_count: int = 0
     auth_configured: bool = False
+    auth_status: AgentAuthStatus = "not_configured"
+    auth_error: str | None = None
     agents: list[LocalAgentRead] = Field(default_factory=list)

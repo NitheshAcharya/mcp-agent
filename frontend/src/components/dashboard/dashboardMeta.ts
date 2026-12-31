@@ -67,6 +67,7 @@ export type AgentStateKind =
   | 'checking'
   | 'error'
   | 'not_configured'
+  | 'auth_failed'
   | 'online'
   | 'offline';
 
@@ -106,7 +107,7 @@ export function deriveAgentState(
       detail: 'Local Agent status is not available yet.',
     };
   }
-  if (!agentsStatus.configured) {
+  if (!agentsStatus.configured || agentsStatus.auth_status === 'not_configured') {
     return {
       kind: 'not_configured',
       label: 'Not configured',
@@ -127,11 +128,22 @@ export function deriveAgentState(
       detail: `${connectedCount} agent${connectedCount === 1 ? '' : 's'} connected`,
     };
   }
+  if (agentsStatus.auth_status === 'auth_failed') {
+    return {
+      kind: 'auth_failed',
+      label: 'Auth failed',
+      tone: 'danger',
+      detail:
+        agentsStatus.auth_error ||
+        'Local Agent authentication failed. Verify LOCAL_AGENT_TOKEN matches in backend/.env and local-agent/.env.',
+    };
+  }
   return {
     kind: 'offline',
     label: 'Offline',
-    tone: 'danger',
-    detail: 'No Local Agent is currently connected.',
+    tone: 'warning',
+    detail:
+      'Authentication is configured, but no Local Agent is connected yet. Start local-agent to connect.',
   };
 }
 

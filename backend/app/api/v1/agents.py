@@ -53,6 +53,10 @@ async def agent_websocket_endpoint(websocket: WebSocket) -> None:
     """Authenticated WebSocket channel for strictly outbound local companion agents."""
     provided_token = websocket.headers.get("x-agent-token")
     if not verify_agent_token(provided_token):
+        if settings.is_local_agent_auth_configured:
+            agent_hub.record_auth_failure(
+                "Local Agent authentication failed: shared LOCAL_AGENT_TOKEN did not match backend configuration."
+            )
         logger.warning("Rejected unauthenticated local agent WebSocket connection.")
         await websocket.close(code=4401)
         return

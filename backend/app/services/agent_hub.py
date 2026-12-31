@@ -33,11 +33,23 @@ class AgentHub:
         self._connections: dict[str, WebSocket] = {}
         self._pending_requests: dict[str, tuple[str, asyncio.Future[dict[str, Any]]]] = {}
         self._lock = asyncio.Lock()
+        self._last_auth_error: str | None = None
+
+    @property
+    def last_auth_error(self) -> str | None:
+        return self._last_auth_error
+
+    def record_auth_failure(self, message: str) -> None:
+        self._last_auth_error = message
+
+    def clear_auth_failure(self) -> None:
+        self._last_auth_error = None
 
     async def register(self, agent_id: str, ws: WebSocket) -> None:
         """Register an active WebSocket connection for ``agent_id``."""
         async with self._lock:
             self._connections[agent_id] = ws
+            self._last_auth_error = None
         logger.info("Local agent connected (agent_id=%s).", agent_id)
 
     async def disconnect(self, agent_id: str, ws: WebSocket | None = None) -> None:

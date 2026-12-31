@@ -525,8 +525,21 @@ def get_agents_status(
             )
         )
 
+    auth_configured = settings.is_local_agent_auth_configured
+    auth_error = target_hub.last_auth_error if auth_configured and online_count == 0 else None
+    if not auth_configured:
+        auth_status = "not_configured"
+    elif online_count > 0:
+        auth_status = "connected"
+    elif auth_error:
+        auth_status = "auth_failed"
+    else:
+        auth_status = "configured"
+
     return AgentsStatusResponse(
         online_count=online_count,
-        auth_configured=settings.is_local_agent_auth_configured,
+        auth_configured=auth_configured,
+        auth_status=auth_status,
+        auth_error=auth_error,
         agents=items,
     )

@@ -29,9 +29,17 @@ export interface LocalAgent {
   is_connected: boolean;
 }
 
+export type AgentAuthStatus =
+  | 'not_configured'
+  | 'configured'
+  | 'auth_failed'
+  | 'connected';
+
 export interface AgentsStatusResponse {
   configured: boolean;
   connected_count: number;
+  auth_status?: AgentAuthStatus;
+  auth_error?: string | null;
   agents: LocalAgent[];
 }
 

@@ -29,13 +29,60 @@ export interface ListProjectExecutionJobsParams {
   limit?: number;
 }
 
-export function getAgentsStatus(
+interface RawLocalAgentApi {
+  id: string;
+  name?: string;
+  status: AgentsStatusResponse['agents'][number]['status'];
+  agent_version?: string;
+  os_info?: string;
+  capabilities?: Record<string, unknown>;
+  last_heartbeat_at?: string | null;
+  connected_at?: string | null;
+  connected?: boolean;
+  is_connected?: boolean;
+}
+
+interface RawAgentsStatusApi {
+  configured?: boolean;
+  auth_configured?: boolean;
+  connected_count?: number;
+  online_count?: number;
+  auth_status?: AgentsStatusResponse['auth_status'];
+  auth_error?: string | null;
+  agents?: RawLocalAgentApi[];
+}
+
+export async function getAgentsStatus(
   signal?: AbortSignal,
 ): Promise<AgentsStatusResponse> {
-  return apiRequest<AgentsStatusResponse>('/agents/status', {
+  const raw = await apiRequest<RawAgentsStatusApi>('/agents/status', {
     signal,
     timeoutMs: EXECUTION_TIMEOUT_MS,
   });
+  const agents = (raw.agents ?? []).map((agent) => ({
+    id: agent.id,
+    name: agent.name ?? '',
+    status: agent.status,
+    agent_version: agent.agent_version ?? '',
+    os_info: agent.os_info ?? '',
+    capabilities: agent.capabilities ?? {},
+    last_heartbeat_at: agent.last_heartbeat_at ?? null,
+    connected_at: agent.connected_at ?? null,
+    is_connected: Boolean(agent.is_connected ?? agent.connected ?? false),
+  }));
+  const connectedCount =
+    raw.connected_count ??
+    raw.online_count ??
+    agents.filter((a) => a.is_connected).length;
+  const configured = Boolean(raw.configured ?? raw.auth_configured ?? false);
+
+  return {
+    configured,
+    connected_count: connectedCount,
+    auth_status: raw.auth_status,
+    auth_error: raw.auth_error ?? null,
+    agents,
+  };
 }
 
 export function createExecutionJob(
