@@ -303,8 +303,9 @@ def test_guided_status_failed_returns_recovery_hints(
     db_session: Session,
 ) -> None:
     from app.models.entities import ExecutionJob, Project
+    from tests.conftest import TEST_USER_ID
 
-    project = Project(name="Recovery Demo", description="Demo")
+    project = Project(name="Recovery Demo", description="Demo", user_id=TEST_USER_ID)
     db_session.add(project)
     db_session.flush()
 

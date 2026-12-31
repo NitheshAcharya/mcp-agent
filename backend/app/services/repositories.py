@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.orm import Session, joinedload
 
@@ -145,12 +145,15 @@ def _load_project_integration_with_relations(
 def list_projects(
     db: Session,
     *,
+    user_id: uuid.UUID | None = None,
     status: str | None = None,
     project_type: str | None = None,
     limit: int = 100,
     offset: int = 0,
 ) -> list[Project]:
     stmt = select(Project)
+    if user_id is not None:
+        stmt = stmt.where(Project.user_id == user_id)
     if status is not None:
         stmt = stmt.where(Project.status == status)
     if project_type is not None:
@@ -162,9 +165,16 @@ def list_projects(
         return list(db.execute(stmt).scalars().all())
 
 
-def get_project(db: Session, project_id: uuid.UUID | str) -> Project:
+def get_project(
+    db: Session,
+    project_id: uuid.UUID | str,
+    *,
+    user_id: uuid.UUID | None = None,
+) -> Project:
     pid = _normalize_uuid(project_id, "project")
     stmt = select(Project).where(Project.id == pid)
+    if user_id is not None:
+        stmt = stmt.where(Project.user_id == user_id)
     with _translate_db_errors(db, "get_project"):
         project = db.execute(stmt).scalar_one_or_none()
     if project is None:
@@ -172,13 +182,30 @@ def get_project(db: Session, project_id: uuid.UUID | str) -> Project:
     return project
 
 
-def create_project(db: Session, data: Mapping[str, Any] | Any) -> Project:
+def assert_project_owner(
+    db: Session,
+    project_id: uuid.UUID | str | None,
+    user_id: uuid.UUID,
+) -> Project:
+    if project_id is None:
+        raise ResourceNotFoundError("Project not found.")
+    return get_project(db, project_id, user_id=user_id)
+
+
+def create_project(
+    db: Session,
+    data: Mapping[str, Any] | Any,
+    *,
+    user_id: uuid.UUID | None = None,
+) -> Project:
     raw = _to_mapping(data, exclude_unset=True)
     fields = {k: v for k, v in raw.items() if k in _PROJECT_CREATE_FIELDS}
     name = str(fields.get("name", "")).strip()
     if not name or len(name) > 160:
         raise BadRequestError("Project name must be between 1 and 160 characters.")
     fields["name"] = name
+    if user_id is not None:
+        fields["user_id"] = user_id
 
     project = Project(**fields)
     with _translate_db_errors(db, "create_project"):
@@ -200,8 +227,10 @@ def update_project(
     db: Session,
     project_id: uuid.UUID | str,
     patch: Mapping[str, Any] | Any,
+    *,
+    user_id: uuid.UUID | None = None,
 ) -> Project:
-    project = get_project(db, project_id)
+    project = get_project(db, project_id, user_id=user_id)
     raw = _to_mapping(patch, exclude_unset=True)
     updates = {k: v for k, v in raw.items() if k in _PROJECT_UPDATE_FIELDS}
 
@@ -234,8 +263,13 @@ def update_project(
     return project
 
 
-def delete_project(db: Session, project_id: uuid.UUID | str) -> None:
-    project = get_project(db, project_id)
+def delete_project(
+    db: Session,
+    project_id: uuid.UUID | str,
+    *,
+    user_id: uuid.UUID | None = None,
+) -> None:
+    project = get_project(db, project_id, user_id=user_id)
     deleted_id = project.id
     deleted_name = project.name
 
@@ -247,7 +281,11 @@ def delete_project(db: Session, project_id: uuid.UUID | str) -> None:
             project_id=None,
             event_type="project_deleted",
             description=f"Deleted project '{deleted_name}'.",
-            metadata={"deleted_project_id": str(deleted_id), "project_name": deleted_name},
+            metadata={
+                "deleted_project_id": str(deleted_id),
+                "project_name": deleted_name,
+                **({"user_id": str(project.user_id)} if project.user_id else {}),
+            },
         )
         db.delete(project)
         db.commit()
@@ -837,11 +875,16 @@ def list_jobs(
     db: Session,
     *,
     project_id: uuid.UUID | str | None = None,
+    user_id: uuid.UUID | None = None,
     status: str | None = None,
     limit: int = 100,
     offset: int = 0,
 ) -> list[ExecutionJob]:
     stmt = select(ExecutionJob)
+    if user_id is not None:
+        stmt = stmt.join(Project, ExecutionJob.project_id == Project.id).where(
+            Project.user_id == user_id
+        )
     if project_id is not None:
         pid = _normalize_uuid(project_id, "project")
         stmt = stmt.where(ExecutionJob.project_id == pid)
@@ -1495,10 +1538,21 @@ def list_activity_logs(
     db: Session,
     *,
     project_id: uuid.UUID | str | None = None,
+    user_id: uuid.UUID | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> list[ActivityLog]:
     stmt = select(ActivityLog)
+    if user_id is not None:
+        stmt = stmt.outerjoin(Project, ActivityLog.project_id == Project.id).where(
+            or_(
+                Project.user_id == user_id,
+                and_(
+                    ActivityLog.project_id.is_(None),
+                    ActivityLog.metadata_["user_id"].as_string() == str(user_id),
+                ),
+            )
+        )
     if project_id is not None:
         pid = _normalize_uuid(project_id, "project")
         stmt = stmt.where(ActivityLog.project_id == pid)

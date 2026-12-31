@@ -100,6 +100,22 @@ class BadRequestError(AppError):
         )
 
 
+class UnauthorizedError(AppError):
+    """Raised when authentication credentials are missing, invalid, or expired."""
+
+    def __init__(
+        self,
+        message: str = "Authentication required.",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(
+            message=message,
+            code="unauthorized",
+            status_code=401,
+            details=details,
+        )
+
+
 class ProviderNotFoundError(AppError):
     """Raised when a requested AI provider identifier is unknown."""
 

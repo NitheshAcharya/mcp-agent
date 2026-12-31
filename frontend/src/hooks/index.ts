@@ -1,4 +1,9 @@
 export {
+  AuthProvider,
+  useAuth,
+  type AuthContextValue,
+} from './AuthContext';
+export {
   AppStateProvider,
   useAppState,
   type AppStateContextValue,

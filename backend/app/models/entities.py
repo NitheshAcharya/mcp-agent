@@ -138,12 +138,17 @@ class Project(Base):
         Index("idx_projects_updated_at", text("updated_at DESC")),
         Index("idx_projects_status", "status"),
         Index("idx_projects_project_type", "project_type"),
+        Index("idx_projects_user_id", "user_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        nullable=True,
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")

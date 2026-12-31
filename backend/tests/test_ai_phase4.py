@@ -226,8 +226,12 @@ def _create_project(client: TestClient, name: str = "Portfolio App") -> str:
 
 
 def _client_with_service(sqlite_engine: Engine, service: AnalysisService) -> TestClient:
+    from app.core.auth import get_current_user
+    from tests.conftest import TEST_USER
+
     app = create_app()
     app.dependency_overrides[get_analysis_service] = lambda: service
+    app.dependency_overrides[get_current_user] = lambda: TEST_USER
     return TestClient(app)
 
 

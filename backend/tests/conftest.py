@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Generator
 from typing import Any
 
@@ -11,9 +12,17 @@ from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.core.auth import AuthenticatedUser, get_current_user
 from app.db.base import Base
 from app.db.session import configure_database_for_testing, reset_database_engine
 from app.main import create_app
+
+TEST_USER_ID = uuid.UUID("11111111-1111-1111-1111-111111111111")
+TEST_USER = AuthenticatedUser(
+    id=TEST_USER_ID,
+    email="test-user@example.com",
+    full_name="Test User",
+)
 
 
 @pytest.fixture()
@@ -65,5 +74,9 @@ def db_session(sqlite_engine: Engine) -> Generator[Session, None, None]:
 def client(sqlite_engine: Engine) -> Generator[TestClient, None, None]:
     """Yield a FastAPI TestClient wired to the isolated SQLite test database."""
     app = create_app()
-    with TestClient(app) as test_client:
-        yield test_client
+    app.dependency_overrides[get_current_user] = lambda: TEST_USER
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.clear()

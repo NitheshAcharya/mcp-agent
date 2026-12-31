@@ -138,8 +138,12 @@ def _build_client_with_service(
     sqlite_engine: Engine,
     service: DiscoveryService,
 ) -> TestClient:
+    from app.core.auth import get_current_user
+    from tests.conftest import TEST_USER
+
     app = create_app()
     app.dependency_overrides[get_discovery_service] = lambda: service
+    app.dependency_overrides[get_current_user] = lambda: TEST_USER
     return TestClient(app)
 
 
@@ -1065,7 +1069,11 @@ def test_openapi_has_no_duplicate_operation_ids_and_both_routes_work(
 ) -> None:
     import warnings
 
+    from app.core.auth import get_current_user
+    from tests.conftest import TEST_USER
+
     app = create_app()
+    app.dependency_overrides[get_current_user] = lambda: TEST_USER
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         schema = app.openapi()

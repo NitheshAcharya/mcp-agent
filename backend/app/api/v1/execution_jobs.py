@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
+from app.core.auth import CurrentUser
 from app.db.session import get_db
 from app.schemas.jobs import ExecutionJobRead
 from app.services import execution_service, repositories
@@ -19,8 +20,10 @@ DbSession = Annotated[Session, Depends(get_db)]
 def get_execution_job(
     job_id: uuid.UUID,
     db: DbSession,
+    current_user: CurrentUser,
 ) -> ExecutionJobRead:
     job = repositories.get_job(db, job_id)
+    repositories.assert_project_owner(db, job.project_id, current_user.id)
     return ExecutionJobRead.model_validate(job)
 
 
@@ -28,7 +31,10 @@ def get_execution_job(
 async def cancel_execution_job(
     job_id: uuid.UUID,
     db: DbSession,
+    current_user: CurrentUser,
 ) -> ExecutionJobRead:
+    existing = repositories.get_job(db, job_id)
+    repositories.assert_project_owner(db, existing.project_id, current_user.id)
     job = await execution_service.cancel_job(db, job_id)
     return ExecutionJobRead.model_validate(job)
 
@@ -41,6 +47,9 @@ async def cancel_execution_job(
 async def retry_execution_job(
     job_id: uuid.UUID,
     db: DbSession,
+    current_user: CurrentUser,
 ) -> ExecutionJobRead:
+    existing = repositories.get_job(db, job_id)
+    repositories.assert_project_owner(db, existing.project_id, current_user.id)
     job = await execution_service.retry_job(db, job_id)
     return ExecutionJobRead.model_validate(job)

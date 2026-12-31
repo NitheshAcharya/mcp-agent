@@ -8,6 +8,13 @@ export const API_BASE_URL = RAW_API_BASE.replace(/\/+$/, '');
 
 const DEFAULT_TIMEOUT_MS = 10000;
 
+type AuthTokenProvider = () => string | null;
+let authTokenProvider: AuthTokenProvider | null = null;
+
+export function setAuthTokenProvider(provider: AuthTokenProvider | null): void {
+  authTokenProvider = provider;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -85,6 +92,10 @@ export async function apiRequest<T>(
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
+  const token = authTokenProvider?.();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   let serializedBody: string | undefined;
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';

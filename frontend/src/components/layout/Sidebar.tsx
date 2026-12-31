@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { useAppState } from '../../hooks';
+import { useAppState, useAuth } from '../../hooks';
 import type { AppRoute } from '../../types';
 import {
   ActivityIcon,
@@ -36,6 +36,7 @@ export interface SidebarProps {
 
 export function Sidebar({ open, onClose }: SidebarProps) {
   const { activeRoute, activeProject, navigate } = useAppState();
+  const { user, signOut } = useAuth();
 
   const handleNavigate = (route: AppRoute) => {
     navigate(route);
@@ -122,6 +123,21 @@ export function Sidebar({ open, onClose }: SidebarProps) {
             {activeProject ? activeProject.name : 'No project selected'}
           </span>
         </button>
+
+        {user && (
+          <div className="sidebar-user-card">
+            <span className="sidebar-user-email" title={user.email ?? user.id}>
+              {user.email || (user.user_metadata?.user_name as string | undefined) || 'Signed in'}
+            </span>
+            <button
+              type="button"
+              className="sidebar-signout-btn"
+              onClick={() => void signOut()}
+            >
+              Sign out
+            </button>
+          </div>
+        )}
       </div>
     </aside>
   );

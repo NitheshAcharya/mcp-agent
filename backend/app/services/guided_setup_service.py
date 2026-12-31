@@ -358,6 +358,8 @@ class GuidedSetupService:
         self,
         db: Session,
         request: GuidedStartRequest,
+        *,
+        user_id: uuid.UUID | None = None,
     ) -> GuidedStartResponse:
         """Step 1 -> 2: Understand goal, create/update project, analyze, and discover MCPs."""
         env = get_environment_readiness(db, analysis_service=self._analysis_service)
@@ -373,7 +375,7 @@ class GuidedSetupService:
             )
 
         if request.project_id is not None:
-            project = repositories.get_project(db, request.project_id)
+            project = repositories.get_project(db, request.project_id, user_id=user_id)
             if request.goal and request.goal != project.development_goal:
                 from app.schemas.projects import ProjectUpdate
 
@@ -384,6 +386,7 @@ class GuidedSetupService:
                         natural_language_prompt=request.goal,
                         development_goal=request.goal,
                     ),
+                    user_id=user_id,
                 )
         else:
             project = repositories.create_project(
@@ -396,6 +399,7 @@ class GuidedSetupService:
                     natural_language_prompt=request.goal,
                     development_goal=request.goal,
                 ),
+                user_id=user_id,
             )
 
         analysis_orm = self._analysis_service.analyze_and_persist(

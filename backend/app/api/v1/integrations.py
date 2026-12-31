@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.core.auth import CurrentUser
 from app.db.session import get_db
 from app.schemas.integrations import (
     ProjectIntegrationRead,
@@ -23,7 +24,9 @@ DbSession = Annotated[Session, Depends(get_db)]
 def list_project_integrations(
     project_id: uuid.UUID,
     db: DbSession,
+    current_user: CurrentUser,
 ) -> list[ProjectIntegrationRead]:
+    repositories.assert_project_owner(db, project_id, current_user.id)
     integrations = repositories.list_project_integrations(db, project_id)
     return [ProjectIntegrationRead.model_validate(item) for item in integrations]
 
@@ -34,7 +37,9 @@ def upsert_project_integration(
     server_id: uuid.UUID,
     payload: ProjectIntegrationUpsert,
     db: DbSession,
+    current_user: CurrentUser,
 ) -> ProjectIntegrationRead:
+    repositories.assert_project_owner(db, project_id, current_user.id)
     integration = repositories.upsert_or_update_project_integration(
         db,
         project_id=project_id,
@@ -56,7 +61,9 @@ def update_project_integration(
     integration_id: uuid.UUID,
     payload: ProjectIntegrationUpdate,
     db: DbSession,
+    current_user: CurrentUser,
 ) -> ProjectIntegrationRead:
+    repositories.assert_project_owner(db, project_id, current_user.id)
     integration = repositories.update_project_integration_by_id(
         db,
         project_id=project_id,

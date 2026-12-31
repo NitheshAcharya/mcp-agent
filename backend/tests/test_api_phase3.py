@@ -561,10 +561,14 @@ def test_operational_error_returns_sanitized_503(
 
 
 def test_unconfigured_database_returns_503(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.auth import get_current_user
+    from tests.conftest import TEST_USER
+
     reset_database_engine()
     monkeypatch.setattr(settings, "database_url", "")
 
     app = create_app()
+    app.dependency_overrides[get_current_user] = lambda: TEST_USER
     with TestClient(app) as test_client:
         for path in (
             f"{API}/projects",
