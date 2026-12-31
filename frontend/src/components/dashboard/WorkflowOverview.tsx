@@ -400,9 +400,9 @@ export function WorkflowOverview({
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => onNavigate('orchestration')}
+            onClick={() => onNavigate('guided')}
           >
-            Open orchestration
+            Open Guided Setup
             <ChevronRightIcon size={14} />
           </Button>
         </div>

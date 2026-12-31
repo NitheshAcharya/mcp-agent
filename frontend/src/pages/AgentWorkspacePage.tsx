@@ -145,10 +145,11 @@ function upsertRunInList(runs: TaskRun[], updated: TaskRun): TaskRun[] {
 }
 
 export function AgentWorkspacePage(): ReactElement {
-  const { activeProject, apiReachable, navigate } = useAppState();
+  const { activeProject, mcpServers, apiReachable, navigate } = useAppState();
 
   const [taskInput, setTaskInput] = useState('');
   const [taskError, setTaskError] = useState<string | null>(null);
+  const [showAdvancedAi, setShowAdvancedAi] = useState(false);
 
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [selectedProvider, setSelectedProvider] = useState<string>('');
@@ -182,6 +183,10 @@ export function AgentWorkspacePage(): ReactElement {
       .then((res) => {
         setProviders(res.providers);
         const preferred =
+          res.providers.find(
+            (p) => p.provider === res.default_provider && p.status === 'ready',
+          ) ??
+          res.providers.find((p) => p.status === 'ready') ??
           res.providers.find((p) => p.provider === res.default_provider) ??
           res.providers.find((p) => p.available) ??
           res.providers[0];
@@ -451,10 +456,16 @@ export function AgentWorkspacePage(): ReactElement {
             title="No active project selected"
             description="Choose a project from the Dashboard to run natural-language AI agent tasks against its connected MCP servers."
             action={
-              <Button variant="primary" onClick={() => navigate('dashboard')}>
-                <DashboardIcon size={15} />
-                Open Dashboard
-              </Button>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+                <Button variant="primary" onClick={() => navigate('guided')}>
+                  <SparklesIcon size={15} />
+                  Start Guided Setup
+                </Button>
+                <Button variant="secondary" onClick={() => navigate('dashboard')}>
+                  <DashboardIcon size={15} />
+                  Open Dashboard
+                </Button>
+              </div>
             }
           />
         </Card>
@@ -572,28 +583,58 @@ export function AgentWorkspacePage(): ReactElement {
                   }
                 }}
               />
-              <div className="agent-form-controls">
-                <Select
-                  label="AI Provider"
-                  options={providerOptions}
-                  value={selectedProvider}
-                  onChange={(e) => {
-                    const nextProvider = e.target.value;
-                    setSelectedProvider(nextProvider);
-                    const info = providers.find(
-                      (p) => p.provider === nextProvider,
-                    );
-                    if (info?.default_model) {
-                      setSelectedModel(info.default_model);
-                    }
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', marginTop: '0.25rem' }}>
+                {[
+                  ...(mcpServers.some((s) => s.name.toLowerCase().includes('github'))
+                    ? ['Summarize open pull requests and recent repository activity.']
+                    : []),
+                  ...(mcpServers.some((s) => s.name.toLowerCase().includes('postgres'))
+                    ? ['List available tables and describe the database schema.']
+                    : []),
+                  'Check what connected tools are available and summarize what you can do.',
+                  'Inspect open issues and list the top priorities.',
+                ]
+                  .slice(0, 3)
+                  .map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      className="guided-example-chip"
+                      style={{
+                        padding: '0.35rem 0.65rem',
+                        borderRadius: '999px',
+                        border: '1px solid rgba(255,255,255,0.12)',
+                        background: 'rgba(255,255,255,0.03)',
+                        color: 'inherit',
+                        fontSize: '0.8rem',
+                        cursor: 'pointer',
+                      }}
+                      onClick={() => {
+                        setTaskInput(suggestion);
+                        setTaskError(null);
+                      }}
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedAi((prev) => !prev)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--text-muted, #9ca3af)',
+                    fontSize: '0.82rem',
+                    cursor: 'pointer',
+                    padding: 0,
                   }}
-                />
-                <Select
-                  label="Model"
-                  options={modelOptions}
-                  value={selectedModel}
-                  onChange={(e) => setSelectedModel(e.target.value)}
-                />
+                >
+                  {showAdvancedAi
+                    ? 'Hide AI model settings'
+                    : `AI: ${selectedProvider || 'Auto'} (${selectedModel || 'Default'}) · Change`}
+                </button>
                 <div className="agent-submit-wrap">
                   <Button
                     type="submit"
@@ -605,6 +646,31 @@ export function AgentWorkspacePage(): ReactElement {
                   </Button>
                 </div>
               </div>
+              {showAdvancedAi ? (
+                <div className="agent-form-controls">
+                  <Select
+                    label="AI Provider"
+                    options={providerOptions}
+                    value={selectedProvider}
+                    onChange={(e) => {
+                      const nextProvider = e.target.value;
+                      setSelectedProvider(nextProvider);
+                      const info = providers.find(
+                        (p) => p.provider === nextProvider,
+                      );
+                      if (info?.default_model) {
+                        setSelectedModel(info.default_model);
+                      }
+                    }}
+                  />
+                  <Select
+                    label="Model"
+                    options={modelOptions}
+                    value={selectedModel}
+                    onChange={(e) => setSelectedModel(e.target.value)}
+                  />
+                </div>
+              ) : null}
             </form>
           </Card>
 

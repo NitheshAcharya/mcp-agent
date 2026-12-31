@@ -3,11 +3,7 @@ import type {
   AppearanceMode,
   AppSettings,
 } from '../types/app';
-import {
-  CLOUD_MODEL_OPTIONS,
-  DEFAULT_APP_SETTINGS,
-  LOCAL_MODEL_OPTIONS,
-} from './demoSeed';
+import { DEFAULT_APP_SETTINGS } from './demoSeed';
 
 export const SETTINGS_STORAGE_KEY = 'uma_ui_settings_v1';
 export const ACTIVE_PROJECT_STORAGE_KEY = 'uma_active_project_id_v1';
@@ -23,14 +19,6 @@ const VALID_APPEARANCES: ReadonlySet<AppearanceMode> = new Set([
   'dark',
   'system',
 ]);
-
-const VALID_LOCAL_MODELS: ReadonlySet<string> = new Set(
-  LOCAL_MODEL_OPTIONS.map((option) => option.value),
-);
-
-const VALID_CLOUD_MODELS: ReadonlySet<string> = new Set(
-  CLOUD_MODEL_OPTIONS.map((option) => option.value),
-);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -54,13 +42,13 @@ function normalizeSettings(value: unknown): AppSettings {
       : DEFAULT_APP_SETTINGS.appearance;
 
   const localModel =
-    typeof value.localModel === 'string' && VALID_LOCAL_MODELS.has(value.localModel)
-      ? value.localModel
+    typeof value.localModel === 'string' && value.localModel.trim()
+      ? value.localModel.trim()
       : DEFAULT_APP_SETTINGS.localModel;
 
   const cloudModel =
-    typeof value.cloudModel === 'string' && VALID_CLOUD_MODELS.has(value.cloudModel)
-      ? value.cloudModel
+    typeof value.cloudModel === 'string' && value.cloudModel.trim()
+      ? value.cloudModel.trim()
       : DEFAULT_APP_SETTINGS.cloudModel;
 
   const compactDensity =

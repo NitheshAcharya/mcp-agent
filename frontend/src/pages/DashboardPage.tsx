@@ -31,6 +31,7 @@ import './dashboard.css';
 import { useAppState, useProjectInsights } from '../hooks';
 import { getErrorMessage, isExecutionJobActive } from '../services';
 import type { Project } from '../types';
+import { GUIDED_INITIAL_GOAL_KEY } from './GuidedSetupPage';
 
 const PROMPT_EXAMPLES: ReadonlyArray<{ label: string; prompt: string }> = [
   {
@@ -210,6 +211,13 @@ export function DashboardPage(): ReactElement {
             Explore MCP Catalog
           </Button>
           <Button
+            variant="secondary"
+            onClick={() => navigate('guided')}
+          >
+            <SparklesIcon size={15} />
+            Guided Setup
+          </Button>
+          <Button
             variant="primary"
             disabled={!isBackendReady}
             onClick={() => setNewProjectOpen(true)}
@@ -318,21 +326,38 @@ export function DashboardPage(): ReactElement {
                 <div className="dash-form-note">
                   <InfoIcon size={15} />
                   <span>
-                    Creates a persisted project, opens Project Workspace, and
-                    unlocks AI requirement analysis, MCP discovery, setup
-                    planning, and Local Agent execution.
+                    Use Guided Setup for automatic discovery, defaults, and
+                    one-click installation, or create a workspace manually.
                   </span>
                 </div>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  disabled={
-                    !isBackendReady || !promptInput.trim() || isMutating
-                  }
-                >
-                  {isMutating ? 'Creating…' : 'Create Project from Request'}
-                  <ArrowRightIcon size={16} />
-                </Button>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={!isBackendReady || !promptInput.trim() || isMutating}
+                    onClick={() => {
+                      window.sessionStorage.setItem(
+                        GUIDED_INITIAL_GOAL_KEY,
+                        promptInput.trim(),
+                      );
+                      setPromptInput('');
+                      navigate('guided');
+                    }}
+                  >
+                    <SparklesIcon size={15} />
+                    Start Guided Setup
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    disabled={
+                      !isBackendReady || !promptInput.trim() || isMutating
+                    }
+                  >
+                    {isMutating ? 'Creating…' : 'Create Project from Request'}
+                    <ArrowRightIcon size={16} />
+                  </Button>
+                </div>
               </div>
             </form>
           </div>

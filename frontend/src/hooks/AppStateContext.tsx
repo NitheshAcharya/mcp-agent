@@ -105,10 +105,11 @@ export interface AppStateContextValue {
 
 const VALID_ROUTES: ReadonlySet<AppRoute> = new Set([
   'dashboard',
+  'guided',
   'workspace',
   'setup-plans',
   'execution',
-  'orchestration',
+  'agent',
   'discover',
   'integrations',
   'settings',

@@ -3,6 +3,7 @@ import { AppShell } from './components/layout';
 import { AppStateProvider, useAppState } from './hooks';
 import { AgentWorkspacePage } from './pages/AgentWorkspacePage';
 import { DashboardPage } from './pages/DashboardPage';
+import { GuidedSetupPage } from './pages/GuidedSetupPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
 import { McpDiscoverPage } from './pages/McpDiscoverPage';
 import { ProjectWorkspacePage } from './pages/ProjectWorkspacePage';
@@ -14,14 +15,14 @@ function ActivePageView(): ReactElement {
   switch (activeRoute) {
     case 'dashboard':
       return <DashboardPage />;
+    case 'guided':
+      return <GuidedSetupPage />;
     case 'workspace':
       return <ProjectWorkspacePage view="workspace" />;
     case 'setup-plans':
       return <ProjectWorkspacePage view="setup-plans" />;
     case 'execution':
       return <ProjectWorkspacePage view="execution" />;
-    case 'orchestration':
-      return <ProjectWorkspacePage view="orchestration" />;
     case 'agent':
       return <AgentWorkspacePage />;
     case 'discover':

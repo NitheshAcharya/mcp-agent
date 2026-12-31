@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import './settings.css';
 import {
   ActivityIcon,
@@ -28,10 +28,15 @@ import {
 import { useAppState } from '../hooks';
 import {
   API_BASE_URL,
-  CLOUD_MODEL_OPTIONS,
-  LOCAL_MODEL_OPTIONS,
+  getAiModels,
+  getAiProviders,
 } from '../services';
-import type { AiProviderMode, AppearanceMode } from '../types';
+import type {
+  AiProviderMode,
+  AppearanceMode,
+  ProviderInfo,
+  ProviderModel,
+} from '../types';
 
 const AI_PROVIDER_OPTIONS: ReadonlyArray<{
   value: AiProviderMode;
@@ -86,20 +91,64 @@ export function SettingsPage(): ReactElement {
   const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(
     null,
   );
+  const [liveProviders, setLiveProviders] = useState<ProviderInfo[]>([]);
+  const [liveLocalModels, setLiveLocalModels] = useState<ProviderModel[]>([]);
+  const [liveCloudModels, setLiveCloudModels] = useState<ProviderModel[]>([]);
+  const [aiStatusLoading, setAiStatusLoading] = useState(false);
 
-  const selectedLocalModelNote = useMemo(
-    () =>
-      LOCAL_MODEL_OPTIONS.find((option) => option.value === settings.localModel)
-        ?.note ?? 'Selected local model preset (local UI preference).',
-    [settings.localModel],
-  );
+  useEffect(() => {
+    if (!apiReachable) return undefined;
+    const controller = new AbortController();
+    setAiStatusLoading(true);
+    Promise.allSettled([
+      getAiProviders(controller.signal),
+      getAiModels('ollama', controller.signal),
+      getAiModels('openai', controller.signal),
+    ])
+      .then(([providersRes, ollamaRes, openaiRes]) => {
+        if (controller.signal.aborted) return;
+        if (providersRes.status === 'fulfilled') {
+          setLiveProviders(providersRes.value.providers);
+        }
+        if (ollamaRes.status === 'fulfilled') {
+          setLiveLocalModels(ollamaRes.value.models);
+        }
+        if (openaiRes.status === 'fulfilled') {
+          setLiveCloudModels(openaiRes.value.models);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setAiStatusLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [apiReachable]);
 
-  const selectedCloudModelNote = useMemo(
-    () =>
-      CLOUD_MODEL_OPTIONS.find((option) => option.value === settings.cloudModel)
-        ?.note ?? 'Selected cloud model preset (local UI preference).',
-    [settings.cloudModel],
-  );
+  const ollamaProvider = liveProviders.find((p) => p.provider === 'ollama');
+  const openaiProvider = liveProviders.find((p) => p.provider === 'openai');
+
+  const localModelOptions =
+    liveLocalModels.length > 0
+      ? liveLocalModels.map((m) => ({ value: m.id, label: m.name }))
+      : [{ value: settings.localModel, label: settings.localModel }];
+
+  const cloudModelOptions =
+    liveCloudModels.length > 0
+      ? liveCloudModels.map((m) => ({ value: m.id, label: m.name }))
+      : [{ value: settings.cloudModel, label: settings.cloudModel }];
+
+  const selectedLocalModelNote = aiStatusLoading
+    ? 'Checking local Ollama models…'
+    : ollamaProvider
+      ? `${ollamaProvider.message}`
+      : 'Connect backend to inspect local Ollama models.';
+
+  const selectedCloudModelNote = aiStatusLoading
+    ? 'Checking cloud AI models…'
+    : openaiProvider
+      ? `${openaiProvider.message}`
+      : 'Connect backend to inspect cloud AI models.';
 
   let healthLabel = 'Checking…';
   let healthTone: BadgeTone = 'neutral';
@@ -327,13 +376,10 @@ export function SettingsPage(): ReactElement {
 
             <div className="settings-model-grid">
               <Select
-                label="Local Model"
+                label="Local Model (Ollama)"
                 value={settings.localModel}
                 hint={selectedLocalModelNote}
-                options={LOCAL_MODEL_OPTIONS.map((option) => ({
-                  value: option.value,
-                  label: option.label,
-                }))}
+                options={localModelOptions}
                 onChange={(event) =>
                   updateSettings({ localModel: event.target.value })
                 }
@@ -343,10 +389,7 @@ export function SettingsPage(): ReactElement {
                 label="Cloud Model"
                 value={settings.cloudModel}
                 hint={selectedCloudModelNote}
-                options={CLOUD_MODEL_OPTIONS.map((option) => ({
-                  value: option.value,
-                  label: option.label,
-                }))}
+                options={cloudModelOptions}
                 onChange={(event) =>
                   updateSettings({ cloudModel: event.target.value })
                 }

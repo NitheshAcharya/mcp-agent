@@ -7,11 +7,11 @@ import type {
 export type WorkspaceView =
   | 'workspace'
   | 'setup-plans'
-  | 'execution'
-  | 'orchestration';
+  | 'execution';
 
 export type AppRoute =
   | 'dashboard'
+  | 'guided'
   | WorkspaceView
   | 'agent'
   | 'discover'

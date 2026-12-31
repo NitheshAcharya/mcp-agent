@@ -1,4 +1,18 @@
 export type {
+  GuidedEnvironmentReadiness,
+  GuidedInstallResponse,
+  GuidedPermissionSummary,
+  GuidedPrepareResponse,
+  GuidedPrerequisiteItem,
+  GuidedRecommendationItem,
+  GuidedRecoveryHint,
+  GuidedRequirementField,
+  GuidedStage,
+  GuidedStartResponse,
+  GuidedStatusResponse,
+} from './guidedSetup';
+
+export type {
   AgentTaskDecisionPayload,
   CreateAgentTaskPayload,
   ExecutionPlanMeta,

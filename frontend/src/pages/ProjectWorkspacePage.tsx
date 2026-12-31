@@ -13,14 +13,12 @@ import {
   CheckIcon,
   ChevronRightIcon,
   EmptyState,
-  FlowIcon,
   InfoIcon,
   Input,
   LayersIcon,
   PlusIcon,
   SectionHeader,
   Select,
-  SparklesIcon,
   Textarea,
   WorkspaceIcon,
   type BadgeTone,
@@ -32,7 +30,6 @@ import {
   RequirementAnalysisPanel,
   SetupPlansPanel,
 } from '../components/workspace';
-import { OrchestrationView } from '../components/orchestration';
 import '../components/workspace/workspace.css';
 import { useAppState, useSetupPlanDraft } from '../hooks';
 import {
@@ -82,11 +79,6 @@ const VIEW_HEADER: Record<
     subtitle:
       'Follow approved setup jobs through your Local Agent with live progress, step-by-step stages, and sanitised execution logs.',
   },
-  orchestration: {
-    title: 'Visual Orchestration',
-    subtitle:
-      'See how your project moves from requirements to discovery, setup planning, Local Agent execution, and connected MCP tools.',
-  },
 };
 
 const WORKSPACE_STAGES: ReadonlyArray<{
@@ -97,7 +89,6 @@ const WORKSPACE_STAGES: ReadonlyArray<{
   { view: 'workspace', label: 'Project Brief & Discovery', shortLabel: 'Workspace' },
   { view: 'setup-plans', label: 'Setup Plans', shortLabel: 'Setup Plans' },
   { view: 'execution', label: 'Execution Monitor', shortLabel: 'Execution' },
-  { view: 'orchestration', label: 'Visual Orchestration', shortLabel: 'Orchestration' },
 ];
 
 function StageIcon({
@@ -114,8 +105,6 @@ function StageIcon({
       return <LayersIcon size={size} />;
     case 'execution':
       return <ActivityIcon size={size} />;
-    case 'orchestration':
-      return <FlowIcon size={size} />;
   }
 }
 
@@ -319,15 +308,6 @@ export function ProjectWorkspacePage({
             >
               <LayersIcon size={16} />
               Setup Plans
-            </Button>
-          ) : null}
-          {view === 'orchestration' ? (
-            <Button
-              variant="secondary"
-              onClick={() => navigate('workspace')}
-            >
-              <SparklesIcon size={16} />
-              Open Workspace
             </Button>
           ) : null}
           <Button
@@ -671,7 +651,7 @@ export function ProjectWorkspacePage({
             void refreshActivity();
           }}
         />
-      ) : view === 'execution' ? (
+      ) : (
         <ExecutionPanel
           projectId={activeProject.id}
           planRevision={planRevision}
@@ -679,8 +659,6 @@ export function ProjectWorkspacePage({
             void refreshActivity();
           }}
         />
-      ) : (
-        <OrchestrationView />
       )}
 
       <NewProjectModal

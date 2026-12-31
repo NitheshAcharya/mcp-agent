@@ -22,6 +22,13 @@ export const ROUTE_META: Record<AppRoute, RouteMeta> = {
     subtitle: 'Workspace overview, persisted projects, and backend activity log',
     hash: '#/dashboard',
   },
+  guided: {
+    id: 'guided',
+    label: 'Guided Setup',
+    title: 'Guided Setup Assistant',
+    subtitle: 'Connect apps and tools in plain English — no technical setup required',
+    hash: '#/guided',
+  },
   workspace: {
     id: 'workspace',
     label: 'Project Workspace',
@@ -42,13 +49,6 @@ export const ROUTE_META: Record<AppRoute, RouteMeta> = {
     title: 'Execution Monitor',
     subtitle: 'Track live local-agent setup jobs, progress, logs, and errors',
     hash: '#/execution',
-  },
-  orchestration: {
-    id: 'orchestration',
-    label: 'Visual Orchestration',
-    title: 'Visual Orchestration',
-    subtitle: 'See how your project moves from requirement analysis to MCP tools',
-    hash: '#/orchestration',
   },
   agent: {
     id: 'agent',
@@ -82,24 +82,14 @@ export const ROUTE_META: Record<AppRoute, RouteMeta> = {
 
 export const NAV_GROUPS: readonly NavGroup[] = [
   {
-    id: 'overview',
-    label: 'Overview',
-    routes: ['dashboard'],
+    id: 'assistant',
+    label: 'Assistant',
+    routes: ['dashboard', 'guided', 'agent', 'integrations', 'settings'],
   },
   {
-    id: 'build',
-    label: 'Build',
-    routes: ['workspace', 'discover', 'setup-plans'],
-  },
-  {
-    id: 'operate',
-    label: 'Operate',
-    routes: ['agent', 'execution', 'orchestration', 'integrations'],
-  },
-  {
-    id: 'system',
-    label: 'System',
-    routes: ['settings'],
+    id: 'advanced',
+    label: 'Advanced',
+    routes: ['workspace', 'discover', 'setup-plans', 'execution'],
   },
 ];
 

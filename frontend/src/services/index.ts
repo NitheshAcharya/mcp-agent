@@ -1,4 +1,12 @@
 export {
+  getGuidedInstallStatus,
+  getGuidedReadiness,
+  installGuidedSetup,
+  prepareGuidedSetup,
+  startGuidedSetup,
+} from './guidedSetupApi';
+
+export {
   ACTIVE_AGENT_TASK_STATUSES,
   approveAgentTask,
   cancelAgentTask,
@@ -28,9 +36,7 @@ export {
 } from './apiClient';
 
 export {
-  CLOUD_MODEL_OPTIONS,
   DEFAULT_APP_SETTINGS,
-  LOCAL_MODEL_OPTIONS,
   MCP_CATEGORIES,
   PROJECT_TYPE_OPTIONS,
 } from './demoSeed';
@@ -52,10 +58,7 @@ export {
   type ListProjectExecutionJobsParams,
 } from './executionApi';
 
-export { getJob, listJobs, type ListJobsParams } from './jobsApi';
-
-export {
-  getProjectTypeLabel,
+export { getProjectTypeLabel,
   mapActivityLogApi,
   mapMcpServerApi,
   mapProjectApi,

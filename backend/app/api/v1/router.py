@@ -8,6 +8,7 @@ from app.api.v1 import (
     agents,
     ai,
     execution_jobs,
+    guided_setup,
     health,
     integrations,
     jobs,
@@ -36,3 +37,4 @@ api_router.include_router(activity.router, prefix="/activity", tags=["activity"]
 api_router.include_router(ai.router, prefix="/ai", tags=["ai"])
 api_router.include_router(setup_plans.router, prefix="/setup-plans", tags=["setup-plans"])
 api_router.include_router(agent_tasks.router, prefix="/agent-tasks", tags=["agent-tasks"])
+api_router.include_router(guided_setup.router, prefix="/guided-setup", tags=["guided-setup"])

@@ -8,7 +8,6 @@ import {
   CloseIcon,
   DashboardIcon,
   DiscoverIcon,
-  FlowIcon,
   IntegrationsIcon,
   LayersIcon,
   SettingsIcon,
@@ -20,11 +19,11 @@ import { NAV_GROUPS, ROUTE_META } from './routeMeta';
 
 const ROUTE_ICONS: Record<AppRoute, ComponentType<IconProps>> = {
   dashboard: DashboardIcon,
+  guided: SparklesIcon,
   workspace: WorkspaceIcon,
   discover: DiscoverIcon,
   'setup-plans': LayersIcon,
   execution: ActivityIcon,
-  orchestration: FlowIcon,
   agent: BoltIcon,
   integrations: IntegrationsIcon,
   settings: SettingsIcon,
