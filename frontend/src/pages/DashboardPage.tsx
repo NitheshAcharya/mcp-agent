@@ -274,9 +274,11 @@ export function DashboardPage(): ReactElement {
                   <Badge tone="info">AI workspace builder</Badge>
                 </div>
                 <p className="dash-hero-subtitle">
-                  Describe the outcome you need. The request is saved to
-                  PostgreSQL as the project&apos;s development goal and opens the
-                  Project Workspace ready for requirement analysis.
+                  <strong>Why Universal MCP Agent?</strong> Setting up MCP servers manually
+                  requires technical dependencies, credentials, and config files. Simply describe
+                  what you want to accomplish — our AI analyzes your goal, discovers verified
+                  servers, plans &amp; installs them safely via your Local Companion, verifies the
+                  connection, and executes tools for you.
                 </p>
               </div>
             </div>

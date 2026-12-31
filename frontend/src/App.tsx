@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { AuthScreen } from './components/auth/AuthScreen';
 import { AppShell } from './components/layout';
 import { AppStateProvider, AuthProvider, useAppState, useAuth } from './hooks';
+import { ActivityPage } from './pages/ActivityPage';
 import { AgentWorkspacePage } from './pages/AgentWorkspacePage';
 import { DashboardPage } from './pages/DashboardPage';
 import { GuidedSetupPage } from './pages/GuidedSetupPage';
@@ -30,6 +31,8 @@ function ActivePageView(): ReactElement {
       return <McpDiscoverPage />;
     case 'integrations':
       return <IntegrationsPage />;
+    case 'activity':
+      return <ActivityPage />;
     case 'settings':
       return <SettingsPage />;
   }

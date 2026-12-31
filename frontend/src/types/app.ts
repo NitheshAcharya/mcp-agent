@@ -16,6 +16,7 @@ export type AppRoute =
   | 'agent'
   | 'discover'
   | 'integrations'
+  | 'activity'
   | 'settings';
 
 export type ProjectStatus = ProjectStatusApi;

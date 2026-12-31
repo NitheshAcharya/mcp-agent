@@ -1,46 +1,64 @@
 # Universal MCP Agent
 
-An intelligent platform for analyzing user requirements, discovering relevant Model Context Protocol (MCP) servers, recommending optimal tool combinations, generating setup plans, and safely managing MCP client configurations on a user's machine.
+> **SOSC Challenge 3 — Beginner-Friendly AI-Powered MCP Discovery, Setup, Verification & Tool Orchestration Platform**
 
-> **Status:** Phase 7 Complete — Full platform through **Local Agent Execution and MCP Installation** is implemented (backend FastAPI + Supabase PostgreSQL, React + Vite dashboard, AI Requirement Analysis, Official MCP Registry Discovery & Recommendations, Setup Planning & Approval, and authenticated outbound Python Local Agent). Automatic MCP tool invocation and multi-user auth remain deferred to Phase 8+.
+## Problem Statement
+
+Setting up and managing Model Context Protocol (MCP) servers is complicated for beginners because it requires understanding technical requirements, selecting suitable servers, installing runtime dependencies, configuring credentials, and connecting tools manually.
+
+## Proposed Solution
+
+**Universal MCP Agent** is an AI-powered platform that simplifies MCP server discovery, setup, configuration, connection verification, and tool execution through natural-language interaction.
+
+## Main Objective & Innovation
+
+Allow users to describe what they want to accomplish in plain English instead of manually understanding and configuring every MCP component. The platform combines:
+
+1. **AI-powered requirement analysis** (Ollama local or OpenAI-compatible cloud providers).
+2. **Automatic MCP discovery & ranking** from the Official MCP Registry and verified catalog.
+3. **Guided 5-step setup planning** with sensible defaults, prerequisite checks, and explicit human approval.
+4. **Local Companion Agent execution** over an authenticated outbound WebSocket with OS keyring credential storage (no arbitrary AI-generated shell commands).
+5. **Real MCP connection verification & tool discovery** using the official `mcp` Python SDK.
+6. **AI tool orchestration** with schema validation, SHA-256 approval binding, and plain-English result summaries.
+
+## Lightweight Prototype Storage (Zero-Config Local + Optional Supabase)
+
+A real external database is **not required** to run this prototype:
+
+- **Default Prototype Mode (`DATABASE_URL=sqlite:///./data/universal_mcp_agent.db`)**: Automatically creates the local SQLite database file and seeds the baseline verified MCP server catalog on first start — zero external setup required.
+- **Production Mode (`DATABASE_URL=postgresql://...`)**: Point `DATABASE_URL` to Supabase PostgreSQL at any time; all SQLAlchemy repositories and REST contracts remain identical.
 
 ## Architecture Overview
-
-The repository is organized as three decoupled applications backed by Supabase PostgreSQL:
 
 ```text
 Frontend (React + Vite)
    │  HTTP / REST (JSON)
    ▼
-Backend (Python + FastAPI)  ◄────►  Supabase PostgreSQL
-   │  Local HTTP / WebSocket (JSON)
+Backend (Python + FastAPI)  ◄────►  Local SQLite (default) or Supabase PostgreSQL
+   │  Authenticated Outbound WebSocket (JSON-RPC)
    ▼
 Local Agent (Python)
-   └── Local MCP client detection, config backup/updates, approved setup execution
+   └── Safe npm/pypi/docker/remote adapters, OS keyring secrets, MCP SDK health & tool calls
 ```
 
 ### Applications
 
 | Directory | Stack | Responsibility |
 | --- | --- | --- |
-| `frontend/` | React, Vite, TypeScript | User interface for submitting prompts, inspecting recommendations, reviewing setup plans, and tracking client configuration state. |
-| `backend/` | Python, FastAPI | Core API and modular domain layer for AI, prompt analysis, MCP discovery, recommendations, setup planning, config management policies, and MCP client metadata. |
-| `local-agent/` | Python | Lightweight local companion running on the user's machine to detect installed MCP clients, manage local configuration files safely, and execute approved setup plans. |
-| `database/` | Supabase PostgreSQL | Database configuration, SQL migrations, schema definitions, and seed data for MCP catalogs, analyses, plans, and configuration history. |
+| `frontend/` | React, Vite, TypeScript | Beginner-friendly Dashboard, 5-step Guided Setup Assistant, AI Agent Workspace, Integrations & Tool Inspector, Activity History, and Settings. |
+| `backend/` | Python, FastAPI | Core API, AI requirement analysis, MCP discovery & recommendations, setup planning, Local Agent WebSocket hub, and AI task orchestration. |
+| `local-agent/` | Python | Lightweight local companion running on the user's machine to install approved MCP servers, store credentials in OS keyring, verify MCP connections, and execute approved tools. |
+| `database/` | SQLite / Supabase PostgreSQL | SQL migrations, schema definitions, and seed data for projects, MCP catalogs, analyses, plans, jobs, health checks, tools, and orchestration runs. |
 | `docs/` | Markdown | Architecture decision records, API specifications, and developer guides. |
-| `tests/` | pytest / E2E | Cross-service integration and end-to-end test suites. |
 
 ### Backend Modular Layout
 
-Domain capabilities live under `backend/app/modules/`:
-
-- `ai/` — Model provider abstraction and LLM orchestration.
-- `prompt_analysis/` — Parsing user intent, workflows, and required tool capabilities.
-- `mcp_discovery/` — Searching and normalizing MCP server registries and metadata.
-- `recommendations/` — Ranking and matching MCP servers to analyzed requirements.
-- `setup_planning/` — Producing structured, reviewable installation and configuration plans.
-- `config_management/` — Configuration schemas, validation rules, and diff/state tracking.
-- `mcp_client_management/` — Definitions and metadata for supported MCP clients (e.g., IDEs, desktop clients, CLIs).
+- `backend/app/ai/` — Provider abstraction (Ollama, OpenAI-compatible) and requirement analyzer.
+- `backend/app/modules/mcp_discovery/` — Official MCP Registry client and metadata normalizer.
+- `backend/app/modules/recommendations/` — Capability matching and transparent recommendation scoring.
+- `backend/app/modules/setup_planning/` — Setup metadata researcher, deterministic plan builder, and security checks.
+- `backend/app/orchestration/` — AI task planner, `jsonschema` argument validator, operation classifier, SHA-256 approval binding, and result summarizer.
+- `backend/app/services/` — Guided setup automation, execution job dispatch, runtime health/tool discovery, and repository abstraction.
 
 ### Local Agent Modular Layout
 

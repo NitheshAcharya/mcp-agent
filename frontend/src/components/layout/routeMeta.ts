@@ -68,8 +68,15 @@ export const ROUTE_META: Record<AppRoute, RouteMeta> = {
     id: 'integrations',
     label: 'Integrations',
     title: 'Integrations',
-    subtitle: 'Manage project-scoped MCP integrations persisted in PostgreSQL',
+    subtitle: 'Manage connected MCP servers, health checks, and discovered tools',
     hash: '#/integrations',
+  },
+  activity: {
+    id: 'activity',
+    label: 'Activity',
+    title: 'Activity History',
+    subtitle: 'Review projects, setup jobs, execution results, and errors',
+    hash: '#/activity',
   },
   settings: {
     id: 'settings',
@@ -84,7 +91,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   {
     id: 'assistant',
     label: 'Assistant',
-    routes: ['dashboard', 'guided', 'agent', 'integrations', 'settings'],
+    routes: ['dashboard', 'guided', 'agent', 'integrations', 'activity', 'settings'],
   },
   {
     id: 'advanced',

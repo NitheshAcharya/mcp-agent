@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Generator
+from pathlib import Path
 from threading import Lock
 from typing import Any
 
@@ -46,6 +47,10 @@ def _enable_sqlite_foreign_keys(engine: Engine) -> None:
 
 def _build_engine(url: str) -> Engine:
     if _is_sqlite_url(url):
+        if url.startswith("sqlite:///") and ":memory:" not in url:
+            raw_path = url[len("sqlite:///") :].split("?")[0]
+            if raw_path:
+                Path(raw_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
         engine = create_engine(
             url,
             echo=settings.db_echo,
@@ -120,6 +125,13 @@ def get_engine() -> Engine:
         if _engine is None or _engine_url != url:
             old_engine = _engine
             _engine = _build_engine(url)
+            if _is_sqlite_url(url):
+                import app.models.entities  # noqa: F401
+                from app.db.base import Base
+                from app.db.seed_catalog import seed_catalog_if_empty
+
+                Base.metadata.create_all(bind=_engine)
+                seed_catalog_if_empty(_engine)
             _session_factory = sessionmaker(
                 bind=_engine,
                 autoflush=False,
