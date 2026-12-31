@@ -1,0 +1,60 @@
+export type {
+  AiHealthResponse,
+  AiModelsResponse,
+  AiProviderId,
+  AiProvidersResponse,
+  AnalysisComplexity,
+  AnalysisStatus,
+  AnalyzeProjectPayload,
+  ProjectAnalysisRecord,
+  ProviderInfo,
+  ProviderModel,
+  ProviderStatus,
+  ProviderType,
+  RequirementAnalysis,
+} from './ai';
+
+export type {
+  ActivityLogApi,
+  ApiErrorDetail,
+  ApiErrorPayload,
+  BackendHealth,
+  ConfigurationStatus,
+  CreateProjectPayload,
+  DatabaseHealth,
+  DatabaseHealthStatus,
+  ExecutionJobApi,
+  InstallationSummaryApi,
+  McpServerApi,
+  ProjectApi,
+  ProjectIntegrationApi,
+  ProjectStatusApi,
+  ProjectType,
+  UpdateProjectIntegrationPayload,
+  UpdateProjectPayload,
+  UpsertProjectIntegrationPayload,
+} from './api';
+
+export type {
+  DiscoverMcpServersPayload,
+  DiscoveryResultResponse,
+  DiscoverySourceStatus,
+  ProjectRecommendationsResponse,
+  RecommendationItem,
+  RecommendationMatchType,
+  ScoreBreakdown,
+} from './discovery';
+
+export type {
+  ActivityItem,
+  ActivityType,
+  AiProviderMode,
+  AppearanceMode,
+  AppRoute,
+  AppSettings,
+  McpCategory,
+  McpServer,
+  Project,
+  ProjectStatus,
+  VerifiedStatus,
+} from './app';

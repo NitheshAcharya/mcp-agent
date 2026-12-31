@@ -1,0 +1,944 @@
+"""Database repository layer keeping all SQLAlchemy queries outside route handlers."""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
+from sqlalchemy.orm import Session, joinedload
+
+from app.core.config import settings
+from app.core.errors import (
+    BadRequestError,
+    ConflictError,
+    DatabaseConnectionError,
+    ResourceNotFoundError,
+)
+from app.models.entities import (
+    MCP_CATEGORIES,
+    MCP_MATCH_TYPES,
+    MCP_RUNTIMES,
+    MCP_TRANSPORTS,
+    MCP_VERIFIED_STATUSES,
+    ActivityLog,
+    ExecutionJob,
+    Installation,
+    MCPServer,
+    Project,
+    ProjectAnalysis,
+    ProjectIntegration,
+    ProjectRecommendation,
+)
+
+logger = logging.getLogger(__name__)
+
+_PROJECT_CREATE_FIELDS = frozenset(
+    {
+        "name",
+        "description",
+        "project_type",
+        "status",
+        "natural_language_prompt",
+        "development_goal",
+    }
+)
+_PROJECT_UPDATE_FIELDS = _PROJECT_CREATE_FIELDS
+_INTEGRATION_UPDATE_FIELDS = frozenset({"enabled", "permissions", "configuration_status"})
+
+
+@contextmanager
+def _translate_db_errors(db: Session, action: str) -> Generator[None, None, None]:
+    """Translate SQLAlchemy driver/constraint errors into safe domain exceptions."""
+    try:
+        yield
+    except (OperationalError, InterfaceError) as exc:
+        db.rollback()
+        logger.error("Database connection error during %s (%s).", action, type(exc).__name__)
+        raise DatabaseConnectionError() from None
+    except IntegrityError as exc:
+        db.rollback()
+        logger.warning("Database integrity error during %s (%s).", action, type(exc).__name__)
+        raise ConflictError("Operation violates a database constraint.") from None
+
+
+def _to_mapping(payload: Mapping[str, Any] | Any, *, exclude_unset: bool = False) -> dict[str, Any]:
+    if hasattr(payload, "model_dump"):
+        return dict(payload.model_dump(exclude_unset=exclude_unset))
+    if isinstance(payload, Mapping):
+        return dict(payload)
+    raise BadRequestError("Payload must be a mapping or schema object.")
+
+
+def _record_activity(
+    db: Session,
+    *,
+    project_id: uuid.UUID | None,
+    event_type: str,
+    description: str,
+    metadata: dict[str, Any] | None = None,
+) -> ActivityLog:
+    entry = ActivityLog(
+        project_id=project_id,
+        event_type=event_type,
+        description=description,
+        metadata_=metadata or {},
+    )
+    db.add(entry)
+    return entry
+
+
+def _normalize_uuid(value: uuid.UUID | str, label: str) -> uuid.UUID:
+    if isinstance(value, uuid.UUID):
+        return value
+    try:
+        return uuid.UUID(str(value))
+    except ValueError as exc:
+        raise BadRequestError(f"Invalid {label} identifier.") from exc
+
+
+def _load_project_integration_with_relations(
+    db: Session,
+    integration_id: uuid.UUID,
+) -> ProjectIntegration:
+    stmt = (
+        select(ProjectIntegration)
+        .options(joinedload(ProjectIntegration.installation).joinedload(Installation.server))
+        .where(ProjectIntegration.id == integration_id)
+    )
+    integration = db.execute(stmt).scalar_one_or_none()
+    if integration is None:
+        raise ResourceNotFoundError("Project integration not found.")
+    return integration
+
+
+# ---------------------------------------------------------------------------
+# Projects
+# ---------------------------------------------------------------------------
+
+
+def list_projects(
+    db: Session,
+    *,
+    status: str | None = None,
+    project_type: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[Project]:
+    stmt = select(Project)
+    if status is not None:
+        stmt = stmt.where(Project.status == status)
+    if project_type is not None:
+        stmt = stmt.where(Project.project_type == project_type)
+    stmt = stmt.order_by(Project.updated_at.desc(), Project.created_at.desc())
+    stmt = stmt.limit(limit).offset(offset)
+
+    with _translate_db_errors(db, "list_projects"):
+        return list(db.execute(stmt).scalars().all())
+
+
+def get_project(db: Session, project_id: uuid.UUID | str) -> Project:
+    pid = _normalize_uuid(project_id, "project")
+    stmt = select(Project).where(Project.id == pid)
+    with _translate_db_errors(db, "get_project"):
+        project = db.execute(stmt).scalar_one_or_none()
+    if project is None:
+        raise ResourceNotFoundError("Project not found.")
+    return project
+
+
+def create_project(db: Session, data: Mapping[str, Any] | Any) -> Project:
+    raw = _to_mapping(data, exclude_unset=True)
+    fields = {k: v for k, v in raw.items() if k in _PROJECT_CREATE_FIELDS}
+    name = str(fields.get("name", "")).strip()
+    if not name or len(name) > 160:
+        raise BadRequestError("Project name must be between 1 and 160 characters.")
+    fields["name"] = name
+
+    project = Project(**fields)
+    with _translate_db_errors(db, "create_project"):
+        db.add(project)
+        db.flush()
+        _record_activity(
+            db,
+            project_id=project.id,
+            event_type="project_created",
+            description=f"Created project '{project.name}'.",
+            metadata={"project_type": project.project_type, "status": project.status},
+        )
+        db.commit()
+        db.refresh(project)
+    return project
+
+
+def update_project(
+    db: Session,
+    project_id: uuid.UUID | str,
+    patch: Mapping[str, Any] | Any,
+) -> Project:
+    project = get_project(db, project_id)
+    raw = _to_mapping(patch, exclude_unset=True)
+    updates = {k: v for k, v in raw.items() if k in _PROJECT_UPDATE_FIELDS}
+
+    if "name" in updates:
+        if updates["name"] is None:
+            raise BadRequestError("Project name cannot be null.")
+        cleaned_name = str(updates["name"]).strip()
+        if not cleaned_name or len(cleaned_name) > 160:
+            raise BadRequestError("Project name must be between 1 and 160 characters.")
+        updates["name"] = cleaned_name
+
+    changed_fields: list[str] = []
+    for key, value in updates.items():
+        if value is not None and getattr(project, key) != value:
+            setattr(project, key, value)
+            changed_fields.append(key)
+
+    with _translate_db_errors(db, "update_project"):
+        if changed_fields:
+            db.add(project)
+            _record_activity(
+                db,
+                project_id=project.id,
+                event_type="project_updated",
+                description=f"Updated project '{project.name}'.",
+                metadata={"changed_fields": sorted(changed_fields)},
+            )
+            db.commit()
+            db.refresh(project)
+    return project
+
+
+def delete_project(db: Session, project_id: uuid.UUID | str) -> None:
+    project = get_project(db, project_id)
+    deleted_id = project.id
+    deleted_name = project.name
+
+    with _translate_db_errors(db, "delete_project"):
+        # Write the audit entry with project_id=None so it is preserved identically on
+        # both PostgreSQL and SQLite regardless of cascade timing.
+        _record_activity(
+            db,
+            project_id=None,
+            event_type="project_deleted",
+            description=f"Deleted project '{deleted_name}'.",
+            metadata={"deleted_project_id": str(deleted_id), "project_name": deleted_name},
+        )
+        db.delete(project)
+        db.commit()
+
+
+# ---------------------------------------------------------------------------
+# MCP Servers
+# ---------------------------------------------------------------------------
+
+
+def list_mcp_servers(
+    db: Session,
+    *,
+    category: str | None = None,
+    verified_status: str | None = None,
+    search: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[MCPServer]:
+    stmt = select(MCPServer)
+    if category is not None:
+        stmt = stmt.where(MCPServer.category == category)
+    if verified_status is not None:
+        stmt = stmt.where(MCPServer.verified_status == verified_status)
+    if search:
+        pattern = f"%{search.strip().lower()}%"
+        stmt = stmt.where(
+            or_(
+                func.lower(MCPServer.name).like(pattern),
+                func.lower(MCPServer.description).like(pattern),
+                func.lower(MCPServer.package_name).like(pattern),
+            )
+        )
+    stmt = stmt.order_by(MCPServer.name.asc())
+    stmt = stmt.limit(limit).offset(offset)
+
+    with _translate_db_errors(db, "list_mcp_servers"):
+        return list(db.execute(stmt).scalars().all())
+
+
+def get_mcp_server(db: Session, server_id: uuid.UUID | str) -> MCPServer:
+    sid = _normalize_uuid(server_id, "server")
+    stmt = select(MCPServer).where(MCPServer.id == sid)
+    with _translate_db_errors(db, "get_mcp_server"):
+        server = db.execute(stmt).scalar_one_or_none()
+    if server is None:
+        raise ResourceNotFoundError("MCP server not found.")
+    return server
+
+
+_SECRET_KEY_MARKERS = (
+    "secret",
+    "token",
+    "password",
+    "api_key",
+    "apikey",
+    "authorization",
+    "credential",
+    "private_key",
+)
+
+
+def _sanitize_install_metadata(value: Any) -> Any:
+    """Recursively remove any secret-like keys from install metadata JSON."""
+    if isinstance(value, Mapping):
+        cleaned: dict[str, Any] = {}
+        for key, item in value.items():
+            key_str = str(key)
+            lowered = key_str.lower()
+            if any(marker in lowered for marker in _SECRET_KEY_MARKERS):
+                continue
+            cleaned[key_str] = _sanitize_install_metadata(item)
+        return cleaned
+    if isinstance(value, list):
+        return [_sanitize_install_metadata(item) for item in value]
+    return value
+
+
+def _merge_str_lists(existing: Sequence[Any] | None, incoming: Sequence[Any] | None) -> list[str]:
+    """Merge string lists preserving order and case-insensitive uniqueness."""
+    merged: list[str] = []
+    seen: set[str] = set()
+    for source in (existing or [], incoming or []):
+        for item in source:
+            if not isinstance(item, str):
+                continue
+            text = item.strip()
+            if not text:
+                continue
+            key = text.casefold()
+            if key not in seen:
+                seen.add(key)
+                merged.append(text)
+    return merged
+
+
+def _coerce_choice(raw: Any, allowed: tuple[str, ...], default: str) -> str:
+    candidate = str(raw).strip() if raw is not None else ""
+    if candidate in allowed:
+        return candidate
+    return default
+
+
+def _to_decimal_score(value: Any) -> Decimal:
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError) as exc:
+        raise BadRequestError("Recommendation score must be numeric.") from exc
+    clamped = min(100.0, max(0.0, numeric))
+    return Decimal(f"{clamped:.2f}")
+
+
+def upsert_discovered_mcp_server(
+    db: Session,
+    discovered: Mapping[str, Any] | Any,
+) -> MCPServer:
+    """Insert or update a normalized discovered MCP server safely.
+
+    Matches existing records by ``registry_identifier`` first and then by
+    ``package_name``. Never clobbers richer non-empty local fields with empty
+    strings, never downgrades curated ``verified`` records to ``community`` or
+    ``unverified``, and strips secret-like keys from ``install_metadata``.
+    """
+    raw = _to_mapping(discovered)
+
+    reg_id_raw = raw.get("registry_identifier")
+    registry_identifier = (
+        str(reg_id_raw).strip() if isinstance(reg_id_raw, str) and reg_id_raw.strip() else None
+    )
+    package_name = str(raw.get("package_name") or registry_identifier or "").strip()
+    if not package_name:
+        raise BadRequestError("Discovered MCP server must include a package_name.")
+
+    name = str(raw.get("name") or package_name).strip()
+    title = str(raw.get("title") or name).strip()
+    description = str(raw.get("description") or "").strip()
+    version = str(raw.get("version") or "").strip()
+    repository_url = str(raw.get("repository_url") or "").strip()
+    documentation_url = str(raw.get("documentation_url") or "").strip()
+    source_url = str(raw.get("source_url") or repository_url or documentation_url).strip()
+
+    runtime = _coerce_choice(raw.get("runtime"), MCP_RUNTIMES, "binary")
+    transport = _coerce_choice(raw.get("transport"), MCP_TRANSPORTS, "stdio")
+    category = _coerce_choice(raw.get("category"), MCP_CATEGORIES, "Development")
+    incoming_verified = _coerce_choice(raw.get("verified_status"), MCP_VERIFIED_STATUSES, "unverified")
+
+    raw_caps = raw.get("capabilities")
+    incoming_caps = _merge_str_lists([], raw_caps if isinstance(raw_caps, Sequence) and not isinstance(raw_caps, (str, bytes)) else [])
+
+    raw_install_meta = raw.get("install_metadata")
+    install_metadata = (
+        _sanitize_install_metadata(raw_install_meta)
+        if isinstance(raw_install_meta, Mapping)
+        else {}
+    )
+
+    registry_source = str(raw.get("registry_source") or "official_mcp_registry").strip()
+    if not registry_source:
+        registry_source = "official_mcp_registry"
+
+    now = datetime.now(UTC)
+
+    with _translate_db_errors(db, "upsert_discovered_mcp_server"):
+        existing: MCPServer | None = None
+        if registry_identifier is not None:
+            existing = db.execute(
+                select(MCPServer).where(MCPServer.registry_identifier == registry_identifier)
+            ).scalar_one_or_none()
+        if existing is None:
+            existing = db.execute(
+                select(MCPServer).where(MCPServer.package_name == package_name)
+            ).scalar_one_or_none()
+
+        if existing is None:
+            server = MCPServer(
+                name=name,
+                title=title,
+                description=description,
+                package_name=package_name,
+                runtime=runtime,
+                transport=transport,
+                source_url=source_url,
+                repository_url=repository_url,
+                documentation_url=documentation_url,
+                version=version,
+                category=category,
+                capabilities=incoming_caps,
+                install_metadata=install_metadata,
+                registry_identifier=registry_identifier,
+                registry_source=registry_source,
+                verified_status=incoming_verified,
+                last_discovered_at=now,
+            )
+            db.add(server)
+            db.commit()
+            db.refresh(server)
+            return server
+
+        # Only populate registry_identifier when not already set on this row.
+        if registry_identifier is not None and not (existing.registry_identifier or "").strip():
+            existing.registry_identifier = registry_identifier
+
+        # Do not overwrite curated/verified display names or clobber non-empty fields.
+        is_mutable_metadata = (
+            existing.registry_source != "catalog_seed" and existing.verified_status != "verified"
+        )
+        if not (existing.name or "").strip() or (is_mutable_metadata and name):
+            existing.name = name
+
+        if title and (not (existing.title or "").strip() or is_mutable_metadata):
+            existing.title = title
+
+        if description and (not (existing.description or "").strip() or is_mutable_metadata):
+            existing.description = description
+
+        if version:
+            existing.version = version
+        if repository_url:
+            existing.repository_url = repository_url
+        if documentation_url:
+            existing.documentation_url = documentation_url
+        if source_url:
+            existing.source_url = source_url
+
+        if not (existing.runtime or "").strip():
+            existing.runtime = runtime
+        if not (existing.transport or "").strip():
+            existing.transport = transport
+
+        if incoming_caps:
+            existing.capabilities = _merge_str_lists(existing.capabilities, incoming_caps)
+
+        if install_metadata:
+            existing.install_metadata = install_metadata
+
+        # Preserve curated 'verified' status rather than downgrading to 'community'/'unverified'.
+        if existing.verified_status == "verified" and incoming_verified != "verified":
+            pass
+        else:
+            existing.verified_status = incoming_verified
+
+        if registry_source and (
+            not (existing.registry_source or "").strip()
+            or existing.registry_source == "catalog_seed"
+            or registry_source != "catalog_seed"
+        ):
+            existing.registry_source = registry_source
+
+        existing.last_discovered_at = now
+        db.add(existing)
+        db.commit()
+        db.refresh(existing)
+        return existing
+
+
+# ---------------------------------------------------------------------------
+# Project Recommendations
+# ---------------------------------------------------------------------------
+
+
+def replace_project_recommendations(
+    db: Session,
+    project_id: uuid.UUID | str,
+    analysis_id: uuid.UUID | str | None,
+    items: Sequence[Mapping[str, Any]],
+    *,
+    activity_metadata: Mapping[str, Any] | None = None,
+) -> list[ProjectRecommendation]:
+    """Atomically replace all recommendations for a project and log completion."""
+    project = get_project(db, project_id)
+    resolved_analysis_id = (
+        _normalize_uuid(analysis_id, "analysis") if analysis_id is not None else None
+    )
+
+    with _translate_db_errors(db, "replace_project_recommendations"):
+        db.execute(
+            delete(ProjectRecommendation).where(ProjectRecommendation.project_id == project.id)
+        )
+        db.flush()
+
+        for index, item in enumerate(items, start=1):
+            server_id = _normalize_uuid(item["server_id"], "server")
+            rank = int(item.get("rank", index))
+            if rank < 1:
+                raise BadRequestError("Recommendation rank must be at least 1.")
+            match_type = _coerce_choice(item.get("match_type"), MCP_MATCH_TYPES, "partial")
+            matched_caps = list(item.get("matched_capabilities") or [])
+            missing_caps = list(item.get("missing_capabilities") or [])
+            breakdown = dict(item.get("score_breakdown") or {})
+            explanation = str(item.get("explanation") or "")
+
+            db.add(
+                ProjectRecommendation(
+                    project_id=project.id,
+                    analysis_id=resolved_analysis_id,
+                    server_id=server_id,
+                    score=_to_decimal_score(item.get("score", 0.0)),
+                    rank=rank,
+                    match_type=match_type,
+                    matched_capabilities=matched_caps,
+                    missing_capabilities=missing_caps,
+                    score_breakdown=breakdown,
+                    explanation=explanation,
+                )
+            )
+        db.flush()
+
+        log_meta: dict[str, Any] = {
+            "analysis_id": str(resolved_analysis_id) if resolved_analysis_id is not None else None,
+            "recommendation_count": len(items),
+        }
+        if activity_metadata:
+            for key, value in activity_metadata.items():
+                key_str = str(key)
+                if any(marker in key_str.lower() for marker in _SECRET_KEY_MARKERS):
+                    continue
+                log_meta[key_str] = value
+
+        _record_activity(
+            db,
+            project_id=project.id,
+            event_type="mcp_discovery_completed",
+            description=(
+                f"Completed MCP discovery for project '{project.name}' "
+                f"with {len(items)} recommendation(s)."
+            ),
+            metadata=log_meta,
+        )
+        db.commit()
+
+        stmt = (
+            select(ProjectRecommendation)
+            .options(joinedload(ProjectRecommendation.server))
+            .where(ProjectRecommendation.project_id == project.id)
+            .order_by(ProjectRecommendation.rank.asc())
+        )
+        return list(db.execute(stmt).scalars().unique().all())
+
+
+def list_project_recommendations(
+    db: Session,
+    project_id: uuid.UUID | str,
+) -> list[ProjectRecommendation]:
+    """Return persisted recommendations for a project ordered by rank ascending."""
+    project = get_project(db, project_id)
+    stmt = (
+        select(ProjectRecommendation)
+        .options(joinedload(ProjectRecommendation.server))
+        .where(ProjectRecommendation.project_id == project.id)
+        .order_by(ProjectRecommendation.rank.asc())
+    )
+    with _translate_db_errors(db, "list_project_recommendations"):
+        return list(db.execute(stmt).scalars().unique().all())
+
+
+# ---------------------------------------------------------------------------
+# Installations (shared device-level records)
+# ---------------------------------------------------------------------------
+
+
+def get_or_create_installation(
+    db: Session,
+    server_id: uuid.UUID | str,
+    device_id: str | None = None,
+) -> Installation:
+    server = get_mcp_server(db, server_id)
+    resolved_device_id = (device_id or settings.default_device_id).strip()
+    if not resolved_device_id:
+        raise BadRequestError("device_id must not be empty.")
+
+    stmt = select(Installation).where(
+        Installation.device_id == resolved_device_id,
+        Installation.server_id == server.id,
+    )
+    with _translate_db_errors(db, "get_installation"):
+        existing = db.execute(stmt).scalar_one_or_none()
+    if existing is not None:
+        return existing
+
+    installation = Installation(
+        device_id=resolved_device_id,
+        server_id=server.id,
+        installation_status="pending",
+    )
+    try:
+        db.add(installation)
+        db.flush()
+        return installation
+    except (OperationalError, InterfaceError) as exc:
+        db.rollback()
+        logger.error("Database connection error during create_installation (%s).", type(exc).__name__)
+        raise DatabaseConnectionError() from None
+    except IntegrityError:
+        db.rollback()
+        # Handle concurrent insert on the (device_id, server_id) unique constraint.
+        with _translate_db_errors(db, "refetch_installation"):
+            refetched = db.execute(stmt).scalar_one_or_none()
+        if refetched is not None:
+            return refetched
+        raise ConflictError("Could not create installation record.") from None
+
+
+# ---------------------------------------------------------------------------
+# Project Integrations
+# ---------------------------------------------------------------------------
+
+
+def list_project_integrations(
+    db: Session,
+    project_id: uuid.UUID | str,
+) -> list[ProjectIntegration]:
+    project = get_project(db, project_id)
+    stmt = (
+        select(ProjectIntegration)
+        .options(joinedload(ProjectIntegration.installation).joinedload(Installation.server))
+        .where(ProjectIntegration.project_id == project.id)
+        .order_by(ProjectIntegration.created_at.asc())
+    )
+    with _translate_db_errors(db, "list_project_integrations"):
+        return list(db.execute(stmt).scalars().unique().all())
+
+
+def upsert_or_update_project_integration(
+    db: Session,
+    project_id: uuid.UUID | str,
+    server_id: uuid.UUID | str,
+    enabled: bool = True,
+    permissions: dict[str, Any] | None = None,
+    configuration_status: str | None = None,
+    device_id: str | None = None,
+) -> ProjectIntegration:
+    project = get_project(db, project_id)
+    server = get_mcp_server(db, server_id)
+    installation = get_or_create_installation(db, server.id, device_id=device_id)
+
+    stmt = select(ProjectIntegration).where(
+        ProjectIntegration.project_id == project.id,
+        ProjectIntegration.installation_id == installation.id,
+    )
+    with _translate_db_errors(db, "lookup_project_integration"):
+        existing = db.execute(stmt).scalar_one_or_none()
+
+    with _translate_db_errors(db, "upsert_project_integration"):
+        if existing is None:
+            integration = ProjectIntegration(
+                project_id=project.id,
+                installation_id=installation.id,
+                enabled=bool(enabled),
+                permissions=dict(permissions) if permissions is not None else {},
+                configuration_status=configuration_status or "pending",
+            )
+            db.add(integration)
+            db.flush()
+            _record_activity(
+                db,
+                project_id=project.id,
+                event_type="integration_created",
+                description=f"Added integration '{server.name}' to project '{project.name}'.",
+                metadata={
+                    "integration_id": str(integration.id),
+                    "server_id": str(server.id),
+                    "server_name": server.name,
+                    "enabled": integration.enabled,
+                },
+            )
+            db.commit()
+            return _load_project_integration_with_relations(db, integration.id)
+
+        previous_enabled = existing.enabled
+        changed_fields: list[str] = []
+
+        if existing.enabled != bool(enabled):
+            existing.enabled = bool(enabled)
+            changed_fields.append("enabled")
+        if permissions is not None and existing.permissions != permissions:
+            existing.permissions = dict(permissions)
+            changed_fields.append("permissions")
+        if (
+            configuration_status is not None
+            and existing.configuration_status != configuration_status
+        ):
+            existing.configuration_status = configuration_status
+            changed_fields.append("configuration_status")
+
+        if changed_fields:
+            db.add(existing)
+            event_type = (
+                "integration_toggled"
+                if previous_enabled != existing.enabled and len(changed_fields) == 1
+                else "integration_updated"
+            )
+            _record_activity(
+                db,
+                project_id=project.id,
+                event_type=event_type,
+                description=f"Updated integration '{server.name}' in project '{project.name}'.",
+                metadata={
+                    "integration_id": str(existing.id),
+                    "server_id": str(server.id),
+                    "server_name": server.name,
+                    "enabled": existing.enabled,
+                    "changed_fields": sorted(changed_fields),
+                },
+            )
+            db.commit()
+        return _load_project_integration_with_relations(db, existing.id)
+
+
+def update_project_integration_by_id(
+    db: Session,
+    project_id: uuid.UUID | str,
+    integration_id: uuid.UUID | str,
+    patch: Mapping[str, Any] | Any,
+) -> ProjectIntegration:
+    project = get_project(db, project_id)
+    iid = _normalize_uuid(integration_id, "integration")
+
+    stmt = (
+        select(ProjectIntegration)
+        .options(joinedload(ProjectIntegration.installation).joinedload(Installation.server))
+        .where(
+            ProjectIntegration.id == iid,
+            ProjectIntegration.project_id == project.id,
+        )
+    )
+    with _translate_db_errors(db, "get_project_integration"):
+        integration = db.execute(stmt).scalar_one_or_none()
+    if integration is None:
+        raise ResourceNotFoundError("Project integration not found.")
+
+    raw = _to_mapping(patch, exclude_unset=True)
+    updates = {k: v for k, v in raw.items() if k in _INTEGRATION_UPDATE_FIELDS}
+
+    previous_enabled = integration.enabled
+    changed_fields: list[str] = []
+
+    if "enabled" in updates and updates["enabled"] is not None:
+        new_enabled = bool(updates["enabled"])
+        if integration.enabled != new_enabled:
+            integration.enabled = new_enabled
+            changed_fields.append("enabled")
+
+    if "permissions" in updates and updates["permissions"] is not None:
+        new_permissions = dict(updates["permissions"])
+        if integration.permissions != new_permissions:
+            integration.permissions = new_permissions
+            changed_fields.append("permissions")
+
+    if "configuration_status" in updates and updates["configuration_status"] is not None:
+        new_status = str(updates["configuration_status"])
+        if integration.configuration_status != new_status:
+            integration.configuration_status = new_status
+            changed_fields.append("configuration_status")
+
+    with _translate_db_errors(db, "update_project_integration"):
+        if changed_fields:
+            db.add(integration)
+            server = integration.installation.server
+            event_type = (
+                "integration_toggled"
+                if previous_enabled != integration.enabled and changed_fields == ["enabled"]
+                else "integration_updated"
+            )
+            _record_activity(
+                db,
+                project_id=project.id,
+                event_type=event_type,
+                description=f"Updated integration '{server.name}' in project '{project.name}'.",
+                metadata={
+                    "integration_id": str(integration.id),
+                    "server_id": str(server.id),
+                    "server_name": server.name,
+                    "enabled": integration.enabled,
+                    "changed_fields": sorted(changed_fields),
+                },
+            )
+            db.commit()
+        return _load_project_integration_with_relations(db, integration.id)
+
+
+# ---------------------------------------------------------------------------
+# Execution Jobs (read-only in Phase 3)
+# ---------------------------------------------------------------------------
+
+
+def list_jobs(
+    db: Session,
+    *,
+    project_id: uuid.UUID | str | None = None,
+    status: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[ExecutionJob]:
+    stmt = select(ExecutionJob)
+    if project_id is not None:
+        pid = _normalize_uuid(project_id, "project")
+        stmt = stmt.where(ExecutionJob.project_id == pid)
+    if status is not None:
+        stmt = stmt.where(ExecutionJob.status == status)
+    stmt = stmt.order_by(ExecutionJob.created_at.desc())
+    stmt = stmt.limit(limit).offset(offset)
+
+    with _translate_db_errors(db, "list_jobs"):
+        return list(db.execute(stmt).scalars().all())
+
+
+def get_job(db: Session, job_id: uuid.UUID | str) -> ExecutionJob:
+    jid = _normalize_uuid(job_id, "job")
+    stmt = select(ExecutionJob).where(ExecutionJob.id == jid)
+    with _translate_db_errors(db, "get_job"):
+        job = db.execute(stmt).scalar_one_or_none()
+    if job is None:
+        raise ResourceNotFoundError("Execution job not found.")
+    return job
+
+
+# ---------------------------------------------------------------------------
+# Project Analyses
+# ---------------------------------------------------------------------------
+
+
+def create_project_analysis(
+    db: Session,
+    project_id: uuid.UUID | str,
+    analysis_dict: Mapping[str, Any],
+    provider: str,
+    model_name: str,
+) -> ProjectAnalysis:
+    project = get_project(db, project_id)
+    cleaned_provider = str(provider).strip()
+    cleaned_model = str(model_name).strip()
+    if not cleaned_provider:
+        raise BadRequestError("Provider name must not be empty.")
+    if not cleaned_model:
+        raise BadRequestError("Model name must not be empty.")
+    if not isinstance(analysis_dict, Mapping):
+        raise BadRequestError("Analysis payload must be a JSON object.")
+
+    payload = dict(analysis_dict)
+    record = ProjectAnalysis(
+        project_id=project.id,
+        analysis=payload,
+        provider=cleaned_provider,
+        model_name=cleaned_model,
+    )
+    categories = payload.get("integration_categories")
+    safe_categories = list(categories) if isinstance(categories, list) else []
+
+    with _translate_db_errors(db, "create_project_analysis"):
+        db.add(record)
+        db.flush()
+        _record_activity(
+            db,
+            project_id=project.id,
+            event_type="requirement_analysis_completed",
+            description=(
+                f"Completed requirement analysis for project '{project.name}' "
+                f"using {cleaned_provider}/{cleaned_model}."
+            ),
+            metadata={
+                "analysis_id": str(record.id),
+                "provider": cleaned_provider,
+                "model_name": cleaned_model,
+                "project_type": payload.get("project_type"),
+                "complexity": payload.get("complexity"),
+                "integration_categories": safe_categories,
+            },
+        )
+        db.commit()
+        db.refresh(record)
+    return record
+
+
+def list_project_analyses(
+    db: Session,
+    project_id: uuid.UUID | str,
+    *,
+    limit: int = 20,
+    offset: int = 0,
+) -> list[ProjectAnalysis]:
+    project = get_project(db, project_id)
+    stmt = (
+        select(ProjectAnalysis)
+        .where(ProjectAnalysis.project_id == project.id)
+        .order_by(ProjectAnalysis.created_at.desc(), ProjectAnalysis.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    with _translate_db_errors(db, "list_project_analyses"):
+        return list(db.execute(stmt).scalars().all())
+
+
+# ---------------------------------------------------------------------------
+# Activity Logs
+# ---------------------------------------------------------------------------
+
+
+def list_activity_logs(
+    db: Session,
+    *,
+    project_id: uuid.UUID | str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[ActivityLog]:
+    stmt = select(ActivityLog)
+    if project_id is not None:
+        pid = _normalize_uuid(project_id, "project")
+        stmt = stmt.where(ActivityLog.project_id == pid)
+    stmt = stmt.order_by(ActivityLog.created_at.desc())
+    stmt = stmt.limit(limit).offset(offset)
+
+    with _translate_db_errors(db, "list_activity_logs"):
+        return list(db.execute(stmt).scalars().all())
