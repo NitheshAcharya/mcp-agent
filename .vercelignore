@@ -1,0 +1,18 @@
+# Only the Vite frontend is deployed to Vercel.
+backend/
+database/
+local-agent/
+docs/
+tests/
+.venv/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+**/node_modules/
+frontend/dist/
+frontend/coverage/
+.env
+.env.*
+!.env.example
+!.env.*.example

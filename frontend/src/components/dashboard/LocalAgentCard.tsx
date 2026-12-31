@@ -1,0 +1,212 @@
+import type { ReactElement } from 'react';
+import { formatTimestamp } from '../../services';
+import type { AgentsStatusResponse } from '../../types';
+import {
+  AlertTriangleIcon,
+  ArrowRightIcon,
+  Badge,
+  Button,
+  Card,
+  ClockIcon,
+  CpuIcon,
+  RefreshIcon,
+} from '../ui';
+import {
+  deriveAgentState,
+  getAgentCapabilityNames,
+  getAgentDisplayStatus,
+} from './dashboardMeta';
+
+export interface LocalAgentCardProps {
+  agentsStatus: AgentsStatusResponse | null;
+  loading: boolean;
+  error: string | null;
+  isBackendReady: boolean;
+  onRetry: () => void;
+  onOpenExecution: () => void;
+}
+
+export function LocalAgentCard({
+  agentsStatus,
+  loading,
+  error,
+  isBackendReady,
+  onRetry,
+  onOpenExecution,
+}: LocalAgentCardProps): ReactElement {
+  const state = deriveAgentState(agentsStatus, loading, error);
+  const agents = agentsStatus?.agents ?? [];
+  const connectedCount = agentsStatus?.connected_count ?? 0;
+
+  return (
+    <Card className="dash-panel-card dash-agent-card" padding="md">
+      <div className="dash-card-head">
+        <div className="dash-card-title-group">
+          <span className="dash-icon-box dash-icon-green" aria-hidden="true">
+            <CpuIcon size={16} />
+          </span>
+          <div>
+            <h3 className="dash-card-title">Local Agent</h3>
+            <p className="dash-card-subtitle">
+              Outbound execution runtime for approved setup plans.
+            </p>
+          </div>
+        </div>
+        <Badge tone={state.tone}>{state.label}</Badge>
+      </div>
+
+      {loading && !agentsStatus ? (
+        <div className="dash-loading-panel" aria-busy="true">
+          <span className="dash-skeleton-line is-title" aria-hidden="true" />
+          <span className="dash-skeleton-line" aria-hidden="true" />
+          <span className="dash-skeleton-block" aria-hidden="true" />
+          <span className="sr-only">Checking Local Agent status…</span>
+        </div>
+      ) : !isBackendReady ? (
+        <div className="dash-panel-state" role="status">
+          <AlertTriangleIcon size={18} />
+          <div>
+            <span className="dash-panel-state-title">
+              Local Agent status unavailable
+            </span>
+            <span className="dash-panel-state-copy">
+              Connect to the FastAPI backend and PostgreSQL to check registered
+              agents.
+            </span>
+          </div>
+        </div>
+      ) : state.kind === 'error' ? (
+        <div className="dash-panel-state is-error" role="alert">
+          <AlertTriangleIcon size={18} />
+          <div>
+            <span className="dash-panel-state-title">
+              Local Agent unavailable
+            </span>
+            <span className="dash-panel-state-copy">{state.detail}</span>
+          </div>
+          <Button size="sm" variant="secondary" onClick={onRetry}>
+            <RefreshIcon size={14} />
+            Retry
+          </Button>
+        </div>
+      ) : state.kind === 'not_configured' ? (
+        <div className="dash-panel-state" role="status">
+          <AlertTriangleIcon size={18} />
+          <div>
+            <span className="dash-panel-state-title">
+              Local Agent not configured
+            </span>
+            <span className="dash-panel-state-copy">{state.detail}</span>
+          </div>
+        </div>
+      ) : agents.length === 0 ? (
+        <div className="dash-panel-state" role="status">
+          <CpuIcon size={18} />
+          <div>
+            <span className="dash-panel-state-title">
+              No Local Agent connected
+            </span>
+            <span className="dash-panel-state-copy">
+              Start the Local Agent service to execute approved setup plans.
+            </span>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="dash-agent-summary">
+            <span className="dash-agent-summary-value">
+              {connectedCount || agents.filter((agent) => agent.is_connected).length}
+            </span>
+            <span className="dash-agent-summary-label">
+              connected · {agents.length} registered
+            </span>
+          </div>
+
+          <ul className="dash-agent-list">
+            {agents.map((agent) => {
+              const display = getAgentDisplayStatus(agent);
+              const capabilities = getAgentCapabilityNames(agent.capabilities);
+              return (
+                <li key={agent.id} className="dash-agent-item">
+                  <div className="dash-agent-head">
+                    <div className="dash-agent-identity">
+                      <span
+                        className="dash-icon-box dash-icon-violet dash-icon-sm"
+                        aria-hidden="true"
+                      >
+                        <CpuIcon size={14} />
+                      </span>
+                      <span className="dash-agent-name">
+                        {agent.name || 'Unnamed Agent'}
+                      </span>
+                    </div>
+                    <Badge tone={display.tone}>{display.label}</Badge>
+                  </div>
+                  <div className="dash-agent-meta">
+                    <span className="dash-agent-meta-item">
+                      <span className="dash-agent-meta-key">Version</span>
+                      <span className="dash-agent-meta-value">
+                        {agent.agent_version
+                          ? `v${agent.agent_version}`
+                          : 'Unknown'}
+                      </span>
+                    </span>
+                    <span className="dash-agent-meta-item">
+                      <span className="dash-agent-meta-key">OS</span>
+                      <span className="dash-agent-meta-value">
+                        {agent.os_info || 'Unknown'}
+                      </span>
+                    </span>
+                    <span className="dash-agent-meta-item">
+                      <span className="dash-agent-meta-key">
+                        <ClockIcon size={11} />
+                        Heartbeat
+                      </span>
+                      <span className="dash-agent-meta-value">
+                        {agent.last_heartbeat_at
+                          ? formatTimestamp(agent.last_heartbeat_at)
+                          : 'Never'}
+                      </span>
+                    </span>
+                  </div>
+                  {capabilities.length > 0 ? (
+                    <div
+                      className="mcp-tag-list"
+                      aria-label={`Capabilities for ${agent.name || 'agent'}`}
+                    >
+                      {capabilities.map((capability) => (
+                        <span
+                          key={capability}
+                          className="mcp-capability-tag"
+                        >
+                          {capability}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-caption text-muted">
+                      No capabilities advertised.
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+
+      <div className="dash-card-footer-row">
+        <Button size="sm" variant="secondary" onClick={onOpenExecution}>
+          Open execution monitor
+          <ArrowRightIcon size={13} />
+        </Button>
+        {isBackendReady && !loading && !error ? (
+          <Button size="sm" variant="ghost" onClick={onRetry}>
+            <RefreshIcon size={13} />
+            Refresh status
+          </Button>
+        ) : null}
+      </div>
+    </Card>
+  );
+}

@@ -1,25 +1,36 @@
 import { useMemo, useState, type FormEvent, type ReactElement } from 'react';
 import {
+  ActivityIcon,
   ArrowRightIcon,
   Badge,
   Button,
   Card,
+  DiscoverIcon,
   EmptyState,
   InfoIcon,
   Modal,
   PlusIcon,
-  SectionHeader,
+  RefreshIcon,
   SparklesIcon,
   Textarea,
   TrashIcon,
-  WorkspaceIcon,
-  type BadgeTone,
 } from '../components/ui';
 import { ActivityFeed, NewProjectModal } from '../components/workspace';
+import {
+  DashboardKpiRow,
+  IntegrationHealthCard,
+  LocalAgentCard,
+  ProjectsCard,
+  RecentExecutionsCard,
+  SystemPulseCard,
+  WorkflowOverview,
+  deriveAgentState,
+} from '../components/dashboard';
 import '../components/workspace/workspace.css';
-import { useAppState } from '../hooks';
-import { formatTimestamp, getErrorMessage, getProjectTypeLabel } from '../services';
-import type { Project, ProjectStatus } from '../types';
+import './dashboard.css';
+import { useAppState, useProjectInsights } from '../hooks';
+import { getErrorMessage, isExecutionJobActive } from '../services';
+import type { Project } from '../types';
 
 const PROMPT_EXAMPLES: ReadonlyArray<{ label: string; prompt: string }> = [
   {
@@ -38,15 +49,6 @@ const PROMPT_EXAMPLES: ReadonlyArray<{ label: string; prompt: string }> = [
       'Compare Figma design tokens against repository CSS variables and draft Linear follow-up tickets for mismatches.',
   },
 ];
-
-const STATUS_BADGE_MAP: Record<
-  ProjectStatus,
-  { label: string; tone: BadgeTone }
-> = {
-  active: { label: 'Active', tone: 'success' },
-  draft: { label: 'Draft', tone: 'neutral' },
-  archived: { label: 'Archived', tone: 'warning' },
-};
 
 function deriveProjectTitle(prompt: string): string {
   const normalized = prompt.replace(/\s+/g, ' ').trim();
@@ -83,14 +85,16 @@ export function DashboardPage(): ReactElement {
     deleteProject,
   } = useAppState();
 
+  const isBackendReady =
+    apiReachable && backendHealth?.database.status === 'connected';
+
+  const insights = useProjectInsights(activeProject?.id ?? null, isBackendReady);
+
   const [promptInput, setPromptInput] = useState('');
   const [promptError, setPromptError] = useState<string | null>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  const isBackendReady =
-    apiReachable && backendHealth?.database.status === 'connected';
 
   const sortedProjects = useMemo(
     () =>
@@ -100,15 +104,48 @@ export function DashboardPage(): ReactElement {
     [projects],
   );
 
-  const activeStatusCount = useMemo(
-    () => projects.filter((project) => project.status === 'active').length,
-    [projects],
-  );
-
   const enabledIntegrationsCount = useMemo(
     () => mcpServers.filter((server) => server.enabled).length,
     [mcpServers],
   );
+
+  const verifiedCount = useMemo(
+    () =>
+      mcpServers.filter(
+        (server) => server.verifiedStatus.toLowerCase() === 'verified',
+      ).length,
+    [mcpServers],
+  );
+
+  const categoryCount = useMemo(
+    () =>
+      new Set(
+        mcpServers
+          .map((server) => server.category)
+          .filter((category) => Boolean(category)),
+      ).size,
+    [mcpServers],
+  );
+
+  const activeJobsCount = useMemo(
+    () => insights.jobs.filter((job) => isExecutionJobActive(job.status)).length,
+    [insights.jobs],
+  );
+
+  const agentState = useMemo(
+    () =>
+      deriveAgentState(
+        insights.agentsStatus,
+        insights.agentsLoading,
+        insights.agentsError,
+      ),
+    [insights.agentsStatus, insights.agentsLoading, insights.agentsError],
+  );
+
+  const refreshEverything = () => {
+    void refreshAll();
+    void insights.refresh();
+  };
 
   const handlePromptSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -145,24 +182,31 @@ export function DashboardPage(): ReactElement {
   };
 
   return (
-    <div className="page-stack">
-      <div className="page-header">
+    <div className="page-stack dashboard-page">
+      <div className="page-header dash-header">
         <div className="page-header-copy">
+          <div className="dash-eyebrow">
+            <span className="dash-eyebrow-dot" aria-hidden="true" />
+            <span>Command Center</span>
+          </div>
           <h2 className="page-title">Workspace Overview</h2>
           <p className="page-subtitle">
-            Manage MCP workspaces persisted in PostgreSQL, capture natural-language
-            goals, and review live backend activity logs.
+            Orchestrate MCP workspaces from one command center — describe a goal,
+            track analysis and discovery, review setup plans, and monitor Local
+            Agent execution.
           </p>
         </div>
-        <div className="page-header-actions">
+        <div className="page-header-actions dash-header-actions">
           <Button
             variant="secondary"
             disabled={isRefreshing || isLoading}
-            onClick={() => void refreshAll()}
+            onClick={refreshEverything}
           >
+            <RefreshIcon size={15} />
             {isRefreshing ? 'Refreshing…' : 'Refresh'}
           </Button>
           <Button variant="secondary" onClick={() => navigate('discover')}>
+            <DiscoverIcon size={15} />
             Explore MCP Catalog
           </Button>
           <Button
@@ -177,7 +221,7 @@ export function DashboardPage(): ReactElement {
       </div>
 
       {!isLoading && !isBackendReady ? (
-        <Card className="section-card">
+        <Card className="section-card dash-offline-card">
           <EmptyState
             icon={<InfoIcon size={20} />}
             title={
@@ -195,8 +239,9 @@ export function DashboardPage(): ReactElement {
               <Button
                 variant="primary"
                 disabled={isRefreshing}
-                onClick={() => void refreshAll()}
+                onClick={refreshEverything}
               >
+                <RefreshIcon size={15} />
                 {isRefreshing ? 'Retrying…' : 'Retry Connection'}
               </Button>
             }
@@ -204,314 +249,208 @@ export function DashboardPage(): ReactElement {
         </Card>
       ) : null}
 
-      {/* 4 KPI Summary Cards */}
-      <div className="page-grid-4">
-        <Card className="kpi-card">
-          <span className="kpi-label">Total Projects</span>
-          <span className="kpi-value">{isLoading ? '—' : projects.length}</span>
-          <span className="kpi-meta">
-            {isLoading
-              ? 'Loading from backend…'
-              : `${activeStatusCount} active · ${projects.length - activeStatusCount} other`}
-          </span>
-          <div className="workspace-kpi-link">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!isBackendReady}
-              onClick={() => setNewProjectOpen(true)}
-            >
-              Create Project
-              <PlusIcon size={14} />
-            </Button>
-          </div>
-        </Card>
-
-        <Card className="kpi-card">
-          <span className="kpi-label">Active Workspace</span>
-          <span className="kpi-value">
-            {isLoading
-              ? '—'
-              : activeProject
-                ? activeProject.name
-                : 'None selected'}
-          </span>
-          <span className="kpi-meta">
-            {activeProject
-              ? `Updated ${formatTimestamp(activeProject.updatedAt)}`
-              : 'Select or create a workspace project'}
-          </span>
-          <div className="workspace-kpi-link">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!isBackendReady}
-              onClick={() =>
-                activeProject ? navigate('workspace') : setNewProjectOpen(true)
-              }
-            >
-              {activeProject ? 'Open Workspace' : 'New Project'}
-              <ArrowRightIcon size={14} />
-            </Button>
-          </div>
-        </Card>
-
-        <Card className="kpi-card">
-          <span className="kpi-label">Project Integrations</span>
-          <span className="kpi-value">
-            {isLoading ? '—' : `${enabledIntegrationsCount} / ${mcpServers.length}`}
-          </span>
-          <span className="kpi-meta">
-            {activeProject
-              ? `Enabled on ${activeProject.name}`
-              : 'Select a project to manage toggles'}
-          </span>
-          <div className="workspace-kpi-link">
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => navigate('integrations')}
-            >
-              Manage Integrations
-              <ArrowRightIcon size={14} />
-            </Button>
-          </div>
-        </Card>
-
-        <Card className="kpi-card">
-          <span className="kpi-label">Activity Log Events</span>
-          <span className="kpi-value">{isLoading ? '—' : activityLog.length}</span>
-          <span className="kpi-meta">Persisted in PostgreSQL activity_logs</span>
-          <div className="workspace-kpi-link">
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => navigate('settings')}
-            >
-              System Status
-              <ArrowRightIcon size={14} />
-            </Button>
-          </div>
-        </Card>
-      </div>
-
-      {/* Natural-Language Project Request Input */}
-      <Card className="section-card">
-        <SectionHeader
-          title="Natural-Language Project Request"
-          description="Describe your workflow goal to create a persisted project workspace in PostgreSQL."
-          badge={<Badge tone="info">Backend Persistence</Badge>}
-        />
-
-        <form
-          className="workspace-prompt-form"
-          onSubmit={(e) => void handlePromptSubmit(e)}
-        >
-          {promptError ? (
-            <div
-              className="callout"
-              role="alert"
-              style={{
-                backgroundColor: 'var(--status-danger-bg)',
-                borderColor: 'var(--status-danger-border)',
-                color: 'var(--status-danger-text)',
-              }}
-            >
-              <span>{promptError}</span>
-            </div>
-          ) : null}
-
-          <Textarea
-            label="What would you like to build or automate?"
-            placeholder="Describe what you want to build or automate with MCP tools..."
-            rows={3}
-            value={promptInput}
-            disabled={!isBackendReady || isMutating}
-            onChange={(event) => {
-              setPromptInput(event.target.value);
-              if (promptError) setPromptError(null);
-            }}
-          />
-
-          <div className="workspace-example-bar">
-            <span className="workspace-example-label">Fill a sample:</span>
-            {PROMPT_EXAMPLES.map((example) => (
-              <Button
-                key={example.label}
-                size="sm"
-                variant="secondary"
-                disabled={!isBackendReady || isMutating}
-                onClick={() => setPromptInput(example.prompt)}
-              >
-                <SparklesIcon size={14} />
-                {example.label}
-              </Button>
-            ))}
-          </div>
-
-          <div className="workspace-form-footer">
-            <div className="callout">
-              <InfoIcon size={16} />
-              <span>
-                Saves your request to PostgreSQL as the starting development goal
-                and opens Project Workspace. AI requirement analysis runs in a future
-                phase.
+      {/* Hero command bar + system pulse */}
+      <div className="dash-command-grid">
+        <Card className="dash-hero-card" padding="lg">
+          <div className="dash-hero-backdrop" aria-hidden="true" />
+          <div className="dash-hero-content">
+            <div className="dash-hero-head">
+              <span className="dash-icon-box dash-icon-violet" aria-hidden="true">
+                <SparklesIcon size={17} />
               </span>
+              <div>
+                <div className="badge-row">
+                  <h3 className="dash-hero-title">
+                    Build a workspace from natural language
+                  </h3>
+                  <Badge tone="info">AI workspace builder</Badge>
+                </div>
+                <p className="dash-hero-subtitle">
+                  Describe the outcome you need. The request is saved to
+                  PostgreSQL as the project&apos;s development goal and opens the
+                  Project Workspace ready for requirement analysis.
+                </p>
+              </div>
             </div>
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={!isBackendReady || !promptInput.trim() || isMutating}
+
+            <form
+              className="dash-prompt-form"
+              onSubmit={(e) => void handlePromptSubmit(e)}
             >
-              {isMutating ? 'Creating…' : 'Create Project from Request'}
-              <ArrowRightIcon size={16} />
-            </Button>
+              {promptError ? (
+                <div className="dash-form-error" role="alert">
+                  <span>{promptError}</span>
+                </div>
+              ) : null}
+
+              <Textarea
+                label="What would you like to build or automate?"
+                placeholder="Describe what you want to build or automate with MCP tools..."
+                rows={4}
+                value={promptInput}
+                disabled={!isBackendReady || isMutating}
+                onChange={(event) => {
+                  setPromptInput(event.target.value);
+                  if (promptError) setPromptError(null);
+                }}
+              />
+
+              <div className="dash-example-bar">
+                <span className="dash-example-label">Try an example:</span>
+                <div className="dash-example-list">
+                  {PROMPT_EXAMPLES.map((example) => (
+                    <Button
+                      key={example.label}
+                      size="sm"
+                      variant="secondary"
+                      className="dash-example-chip"
+                      disabled={!isBackendReady || isMutating}
+                      onClick={() => setPromptInput(example.prompt)}
+                    >
+                      <SparklesIcon size={13} />
+                      {example.label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="dash-form-footer">
+                <div className="dash-form-note">
+                  <InfoIcon size={15} />
+                  <span>
+                    Creates a persisted project, opens Project Workspace, and
+                    unlocks AI requirement analysis, MCP discovery, setup
+                    planning, and Local Agent execution.
+                  </span>
+                </div>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={
+                    !isBackendReady || !promptInput.trim() || isMutating
+                  }
+                >
+                  {isMutating ? 'Creating…' : 'Create Project from Request'}
+                  <ArrowRightIcon size={16} />
+                </Button>
+              </div>
+            </form>
           </div>
-        </form>
-      </Card>
-
-      {/* Recent Projects & Recent Activity */}
-      <div className="page-split-main">
-        <Card className="section-card">
-          <SectionHeader
-            title="Projects"
-            description="Workspaces loaded from FastAPI and sorted by most recent update."
-            badge={<Badge tone="neutral">{sortedProjects.length} total</Badge>}
-            actions={
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!isBackendReady}
-                onClick={() => setNewProjectOpen(true)}
-              >
-                <PlusIcon size={14} />
-                New Project
-              </Button>
-            }
-          />
-
-          {isLoading ? (
-            <EmptyState
-              icon={<WorkspaceIcon size={18} />}
-              title="Loading projects…"
-              description="Fetching persisted workspaces from the FastAPI backend."
-            />
-          ) : sortedProjects.length === 0 ? (
-            <EmptyState
-              icon={<WorkspaceIcon size={18} />}
-              title={
-                isBackendReady ? 'No projects created yet' : 'Projects unavailable'
-              }
-              description={
-                isBackendReady
-                  ? 'Create your first project to start capturing development goals and configuring MCP integrations.'
-                  : 'Connect to the backend API and PostgreSQL database to view or create projects.'
-              }
-              action={
-                isBackendReady ? (
-                  <Button
-                    variant="primary"
-                    onClick={() => setNewProjectOpen(true)}
-                  >
-                    <PlusIcon size={16} />
-                    Create Project
-                  </Button>
-                ) : (
-                  <Button
-                    variant="primary"
-                    disabled={isRefreshing}
-                    onClick={() => void refreshAll()}
-                  >
-                    {isRefreshing ? 'Retrying…' : 'Retry Connection'}
-                  </Button>
-                )
-              }
-            />
-          ) : (
-            <div className="item-list">
-              {sortedProjects.map((project) => {
-                const isActive = project.id === activeProjectId;
-                const statusMeta = STATUS_BADGE_MAP[project.status];
-                const summary =
-                  project.developmentGoal ||
-                  project.naturalLanguagePrompt ||
-                  project.description ||
-                  'No description or development goal recorded yet.';
-
-                return (
-                  <div
-                    key={project.id}
-                    className={[
-                      'project-list-item',
-                      isActive ? 'is-active-project' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                  >
-                    <div className="project-list-header">
-                      <div className="project-list-title-group">
-                        <div className="badge-row">
-                          <span className="project-list-title">{project.name}</span>
-                          {isActive ? (
-                            <Badge tone="info">Current Workspace</Badge>
-                          ) : null}
-                        </div>
-                        <div className="badge-row">
-                          <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
-                          <Badge tone="neutral">
-                            {getProjectTypeLabel(project.projectType)}
-                          </Badge>
-                          <span className="text-caption text-muted">
-                            Updated {formatTimestamp(project.updatedAt)}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="action-row">
-                        <Button
-                          size="sm"
-                          variant={isActive ? 'primary' : 'secondary'}
-                          onClick={() => {
-                            selectProject(project.id);
-                            navigate('workspace');
-                          }}
-                        >
-                          Open Workspace
-                          <ArrowRightIcon size={14} />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          disabled={isMutating}
-                          aria-label={`Delete ${project.name}`}
-                          onClick={() => {
-                            setDeleteError(null);
-                            setProjectToDelete(project);
-                          }}
-                        >
-                          <TrashIcon size={14} />
-                          Delete
-                        </Button>
-                      </div>
-                    </div>
-
-                    <p className="project-list-summary">{summary}</p>
-                  </div>
-                );
-              })}
-            </div>
-          )}
         </Card>
 
-        <Card className="section-card">
-          <SectionHeader
-            title="Recent Activity"
-            description="Persisted backend activity_logs for project and integration changes."
-            badge={<Badge tone="neutral">{activityLog.length} events</Badge>}
-          />
-          <ActivityFeed items={activityLog} />
+        <SystemPulseCard
+          apiReachable={apiReachable}
+          backendHealth={backendHealth}
+          backendLoading={isLoading}
+          catalogCount={mcpServers.length}
+          catalogLoading={isLoading}
+          agentsStatus={insights.agentsStatus}
+          agentsLoading={insights.agentsLoading}
+          agentsError={insights.agentsError}
+          isRefreshing={isRefreshing}
+          onRetry={refreshEverything}
+          onOpenSettings={() => navigate('settings')}
+        />
+      </div>
+
+      <DashboardKpiRow
+        isLoading={isLoading}
+        isBackendReady={isBackendReady}
+        categoryCount={categoryCount}
+        catalogTotal={mcpServers.length}
+        verifiedCount={verifiedCount}
+        enabledCount={enabledIntegrationsCount}
+        activeProject={activeProject}
+        activeJobsCount={activeJobsCount}
+        totalJobs={insights.jobs.length}
+        jobsLoading={insights.jobsLoading}
+        jobsError={insights.jobsError}
+        agentState={agentState}
+        onBrowseCatalog={() => navigate('discover')}
+        onManageIntegrations={() => navigate('integrations')}
+        onOpenWorkspace={() => navigate('workspace')}
+        onCreateProject={() => setNewProjectOpen(true)}
+        onOpenExecution={() => navigate('execution')}
+      />
+
+      <WorkflowOverview
+        activeProject={activeProject}
+        servers={mcpServers}
+        insights={insights}
+        isBackendReady={isBackendReady}
+        isLoading={isLoading}
+        onNavigate={navigate}
+      />
+
+      {/* Integration health + Local Agent */}
+      <div className="dash-two-col">
+        <IntegrationHealthCard
+          servers={mcpServers}
+          isLoading={isLoading}
+          isBackendReady={isBackendReady}
+          isRefreshing={isRefreshing}
+          onManageIntegrations={() => navigate('integrations')}
+          onBrowseCatalog={() => navigate('discover')}
+          onRetry={refreshEverything}
+        />
+        <LocalAgentCard
+          agentsStatus={insights.agentsStatus}
+          loading={insights.agentsLoading}
+          error={insights.agentsError}
+          isBackendReady={isBackendReady}
+          onRetry={() => void insights.refresh()}
+          onOpenExecution={() => navigate('execution')}
+        />
+      </div>
+
+      {/* Recent execution activity + backend activity timeline */}
+      <div className="dash-two-col dash-two-col-even">
+        <RecentExecutionsCard
+          jobs={insights.jobs}
+          loading={insights.jobsLoading}
+          error={insights.jobsError}
+          hasActiveProject={Boolean(activeProject)}
+          servers={mcpServers}
+          onRetry={() => void insights.refresh()}
+          onOpenExecution={() => navigate('execution')}
+        />
+        <Card className="dash-panel-card dash-activity-card" padding="md">
+          <div className="dash-card-head">
+            <div className="dash-card-title-group">
+              <span className="dash-icon-box dash-icon-cyan" aria-hidden="true">
+                <ActivityIcon size={16} />
+              </span>
+              <div>
+                <h3 className="dash-card-title">Recent Backend Activity</h3>
+                <p className="dash-card-subtitle">
+                  Persisted activity_logs for project and integration changes.
+                </p>
+              </div>
+            </div>
+            <Badge tone="neutral">{activityLog.length} events</Badge>
+          </div>
+          <ActivityFeed items={activityLog} maxItems={8} />
         </Card>
       </div>
+
+      <ProjectsCard
+        projects={sortedProjects}
+        activeProjectId={activeProjectId}
+        isLoading={isLoading}
+        isBackendReady={isBackendReady}
+        isMutating={isMutating}
+        isRefreshing={isRefreshing}
+        onOpenProject={(project) => {
+          selectProject(project.id);
+          navigate('workspace');
+        }}
+        onCreateProject={() => setNewProjectOpen(true)}
+        onRequestDelete={(project) => {
+          setDeleteError(null);
+          setProjectToDelete(project);
+        }}
+        onRetry={refreshEverything}
+      />
 
       <NewProjectModal
         open={newProjectOpen}

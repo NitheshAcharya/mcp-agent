@@ -67,7 +67,9 @@ export function TopBar({ mobileNavOpen, onToggleMobileNav }: TopBarProps) {
             {activeProject ? activeProject.name : 'No Active Project'}
           </span>
         </button>
-        <Badge tone={statusTone}>{statusLabel}</Badge>
+        <Badge tone={statusTone} className="topbar-status-badge">
+          {statusLabel}
+        </Badge>
       </div>
     </header>
   );

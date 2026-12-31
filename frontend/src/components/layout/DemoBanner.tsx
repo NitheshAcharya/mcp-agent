@@ -1,5 +1,7 @@
 import { useAppState } from '../../hooks';
-import { InfoIcon } from '../ui';
+import { AlertTriangleIcon, InfoIcon } from '../ui';
+
+type BannerTone = 'info' | 'success' | 'warning' | 'danger';
 
 export function DemoBanner() {
   const {
@@ -23,65 +25,53 @@ export function DemoBanner() {
     return null;
   }
 
-  let bannerStyle: Record<string, string> | undefined;
+  let tone: BannerTone = 'info';
   let message: string;
   let showRetry = false;
 
   if (isLoading) {
     message = 'Checking FastAPI backend and PostgreSQL database connection…';
   } else if (!apiReachable) {
-    message =
-      error ||
-      'Backend Unreachable — Start the FastAPI server to load persisted projects, catalog, and activity.';
+    const detail = error?.trim();
+    message = detail
+      ? /backend unreachable/i.test(detail)
+        ? detail
+        : `Backend Unreachable — ${detail}`
+      : 'Backend Unreachable — Start the FastAPI server to load persisted projects, catalog, and activity.';
     showRetry = true;
-    bannerStyle = {
-      backgroundColor: 'var(--status-danger-bg)',
-      borderBottomColor: 'var(--status-danger-border)',
-      color: 'var(--status-danger-text)',
-    };
+    tone = 'danger';
   } else if (isNotConfigured) {
     message = `Database Not Configured — ${
       backendHealth?.database.message ||
       'Set DATABASE_URL in backend/.env to connect to Supabase PostgreSQL.'
     }`;
     showRetry = true;
-    bannerStyle = {
-      backgroundColor: 'var(--status-warning-bg)',
-      borderBottomColor: 'var(--status-warning-border)',
-      color: 'var(--status-warning-text)',
-    };
+    tone = 'warning';
   } else if (isUnavailable) {
     message = `Database Unavailable — ${
       backendHealth?.database.message || 'Unable to reach PostgreSQL.'
     }`;
     showRetry = true;
-    bannerStyle = {
-      backgroundColor: 'var(--status-danger-bg)',
-      borderBottomColor: 'var(--status-danger-border)',
-      color: 'var(--status-danger-text)',
-    };
+    tone = 'danger';
   } else {
     message =
       'Connected to FastAPI & PostgreSQL — Persistence, AI requirement analysis, MCP Registry discovery, setup planning & approval, and outbound Local Agent execution are active.';
-    bannerStyle = {
-      backgroundColor: 'var(--status-success-bg)',
-      borderBottomColor: 'var(--status-success-border)',
-      color: 'var(--status-success-text)',
-    };
+    tone = 'success';
   }
 
+  const BannerIcon = tone === 'warning' || tone === 'danger' ? AlertTriangleIcon : InfoIcon;
+
   return (
-    <div className="demo-banner" role="status" style={bannerStyle}>
+    <div className={`demo-banner is-${tone}`} role="status" data-tone={tone}>
       <div className="demo-banner-content">
-        <InfoIcon size={16} style={{ flexShrink: 0 }} />
+        <BannerIcon size={16} />
         <span>{message}</span>
       </div>
-      <div className="action-row" style={{ flexShrink: 0 }}>
+      <div className="action-row demo-banner-actions">
         {showRetry ? (
           <button
             type="button"
             className="demo-banner-hide-btn"
-            style={{ borderColor: 'currentColor', color: 'inherit' }}
             disabled={isRefreshing}
             onClick={() => void refreshAll()}
           >
@@ -91,7 +81,6 @@ export function DemoBanner() {
           <button
             type="button"
             className="demo-banner-hide-btn"
-            style={{ borderColor: 'currentColor', color: 'inherit' }}
             onClick={() => updateSettings({ showDemoBanners: false })}
           >
             Hide banner

@@ -5,20 +5,68 @@ import {
   VERIFIED_STATUS_FILTER_OPTIONS,
 } from '../components/mcp';
 import '../components/mcp/mcp.css';
+import './discover.css';
 import {
+  AlertTriangleIcon,
   Badge,
+  BoltIcon,
+  BoxIcon,
   Button,
-  Card,
+  CloseIcon,
   DiscoverIcon,
   EmptyState,
   InfoIcon,
   Input,
+  LayersIcon,
+  LinkIcon,
+  RefreshIcon,
   SearchIcon,
-  SectionHeader,
+  ShieldIcon,
+  SparklesIcon,
+  TerminalIcon,
+  WrenchIcon,
 } from '../components/ui';
-import { useAppState } from '../hooks';
-import { getErrorMessage, MCP_CATEGORIES } from '../services';
-import type { McpServer } from '../types';
+import {
+  useAppState,
+  useProjectInsights,
+  useSetupPlanDraft,
+} from '../hooks';
+import { formatTimestamp, getErrorMessage, MCP_CATEGORIES } from '../services';
+import type { McpServer, RecommendationItem } from '../types';
+
+function CategoryGlyph({
+  category,
+  size = 15,
+}: {
+  category: string;
+  size?: number;
+}): ReactElement {
+  switch (category) {
+    case 'Development':
+      return <TerminalIcon size={size} />;
+    case 'Database':
+      return <BoxIcon size={size} />;
+    case 'Design':
+      return <SparklesIcon size={size} />;
+    case 'Productivity':
+      return <BoltIcon size={size} />;
+    default:
+      return <WrenchIcon size={size} />;
+  }
+}
+
+function getVerificationIcon(value: string, size = 15): ReactElement {
+  switch (value) {
+    case 'verified':
+      return <ShieldIcon size={size} />;
+    case 'community':
+      return <LinkIcon size={size} />;
+    case 'unverified':
+      return <AlertTriangleIcon size={size} />;
+    default:
+      return <LayersIcon size={size} />;
+  }
+}
 
 export function McpDiscoverPage(): ReactElement {
   const {
@@ -36,6 +84,9 @@ export function McpDiscoverPage(): ReactElement {
 
   const isBackendReady =
     apiReachable && backendHealth?.database.status === 'connected';
+
+  const insights = useProjectInsights(activeProject?.id ?? null, isBackendReady);
+  const draft = useSetupPlanDraft(activeProject?.id ?? null);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
@@ -56,6 +107,27 @@ export function McpDiscoverPage(): ReactElement {
       if (server.category) set.add(server.category);
     }
     return Array.from(set);
+  }, [mcpServers]);
+
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const server of mcpServers) {
+      const key = server.category || 'Uncategorized';
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [mcpServers]);
+
+  const verificationCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: mcpServers.length };
+    for (const option of VERIFIED_STATUS_FILTER_OPTIONS) {
+      counts[option.value] = 0;
+    }
+    for (const server of mcpServers) {
+      const key = server.verifiedStatus.toLowerCase();
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    return counts;
   }, [mcpServers]);
 
   const filteredServers = useMemo(() => {
@@ -93,15 +165,42 @@ export function McpDiscoverPage(): ReactElement {
     });
   }, [mcpServers, categoryFilter, statusFilter, normalizedQuery]);
 
+  const recommendationMap = useMemo(() => {
+    const map = new Map<string, RecommendationItem>();
+    const items = insights.recommendations?.recommendations ?? [];
+    for (const item of items) {
+      map.set(item.server_id, item);
+    }
+    return map;
+  }, [insights.recommendations]);
+
+  const recommendationCount = insights.recommendations?.recommendations.length ?? 0;
+  const analysisReady = Boolean(
+    insights.recommendations?.analysis_id ||
+      insights.recommendations?.analysis_summary,
+  );
+
+  const draftServerIds = useMemo(
+    () => new Set(draft.selectedServerIds),
+    [draft.selectedServerIds],
+  );
+  const draftCount = draft.selectedServerIds.length;
+
   const detailServer = useMemo(
     () => mcpServers.find((server) => server.id === detailServerId) ?? null,
     [mcpServers, detailServerId],
   );
 
+  const detailRecommendation = detailServer
+    ? (recommendationMap.get(detailServer.id) ?? null)
+    : null;
+
   const enabledCount = useMemo(
     () => mcpServers.filter((server) => server.enabled).length,
     [mcpServers],
   );
+
+  const verifiedCount = verificationCounts.verified ?? 0;
 
   const registrySourceSummary = useMemo(() => {
     let officialRegistryCount = 0;
@@ -117,6 +216,35 @@ export function McpDiscoverPage(): ReactElement {
     }
     return { officialRegistryCount, versionedCount };
   }, [mcpServers]);
+
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; onRemove: () => void }> = [];
+    if (normalizedQuery.length > 0) {
+      chips.push({
+        key: 'search',
+        label: `Search: “${searchQuery.trim()}”`,
+        onRemove: () => setSearchQuery(''),
+      });
+    }
+    if (categoryFilter !== 'All') {
+      chips.push({
+        key: 'category',
+        label: `Category: ${categoryFilter}`,
+        onRemove: () => setCategoryFilter('All'),
+      });
+    }
+    if (statusFilter !== 'All') {
+      const option = VERIFIED_STATUS_FILTER_OPTIONS.find(
+        (item) => item.value === statusFilter,
+      );
+      chips.push({
+        key: 'status',
+        label: `Verification: ${option?.label ?? statusFilter}`,
+        onRemove: () => setStatusFilter('All'),
+      });
+    }
+    return chips;
+  }, [normalizedQuery, searchQuery, categoryFilter, statusFilter]);
 
   const clearFilters = () => {
     setSearchQuery('');
@@ -138,10 +266,23 @@ export function McpDiscoverPage(): ReactElement {
     }
   };
 
+  const handleToggleSetupPlan = (server: McpServer) => {
+    if (!activeProject) return;
+    draft.toggleServer({
+      id: server.id,
+      name: server.name,
+      packageName: server.packageName,
+    });
+  };
+
   return (
-    <div className="page-stack">
-      <div className="page-header">
+    <div className="page-stack discover-page">
+      <div className="page-header discover-header">
         <div className="page-header-copy">
+          <div className="discover-eyebrow">
+            <DiscoverIcon size={14} />
+            <span>MCP Marketplace</span>
+          </div>
           <div className="badge-row">
             <h2 className="page-title">MCP Discover</h2>
             <Badge tone={isBackendReady ? 'success' : 'neutral'}>
@@ -159,262 +300,434 @@ export function McpDiscoverPage(): ReactElement {
             ) : null}
           </div>
           <p className="page-subtitle">
-            Browse MCP server catalog metadata from PostgreSQL and enable servers
-            for your active project workspace.
+            Browse verified MCP servers from PostgreSQL, score them against your
+            active project, and assemble a setup plan across the workspace.
           </p>
         </div>
-        <div className="page-header-actions">
+        <div className="page-header-actions discover-header-actions">
           {activeProject ? (
             <>
               <Button variant="primary" onClick={() => navigate('workspace')}>
-                View Project Recommendations
+                Open Workspace
               </Button>
-              <Button variant="secondary" onClick={() => navigate('workspace')}>
-                Setup Plans
+              <Button
+                variant={draftCount > 0 ? 'primary' : 'secondary'}
+                className={draftCount > 0 ? 'discover-plan-cta' : undefined}
+                onClick={() => navigate('setup-plans')}
+              >
+                <WrenchIcon size={15} />
+                Review setup plan ({draftCount})
               </Button>
             </>
           ) : null}
+          <Button variant="secondary" onClick={() => navigate('integrations')}>
+            Manage Integrations ({enabledCount})
+          </Button>
           <Button
             variant="secondary"
             disabled={isRefreshing || isLoading}
             onClick={() => void refreshAll()}
           >
+            <RefreshIcon size={15} />
             {isRefreshing ? 'Refreshing…' : 'Refresh'}
-          </Button>
-          <Button variant="secondary" onClick={() => navigate('integrations')}>
-            Manage Integrations ({enabledCount} enabled)
           </Button>
         </div>
       </div>
 
       {!activeProject && isBackendReady ? (
-        <div className="callout callout-info" role="note">
+        <div className="callout callout-info discover-callout" role="note">
           <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
           <span>
             <strong>No Active Project Selected:</strong> You can browse the MCP
             catalog below. Create or select a project on the Dashboard to enable
-            integrations for a workspace.
+            integrations and score compatibility for a workspace.
           </span>
-        </div>
-      ) : activeProject && isBackendReady ? (
-        <div className="callout callout-info" role="note">
-          <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-          <div className="split-row" style={{ flex: '1 1 auto', gap: 'var(--space-3)' }}>
-            <span>
-              <strong>Project Recommendations:</strong> Discover ranked MCP
-              servers tailored to <strong>{activeProject.name}</strong> from the
-              official MCP Registry and local catalog.
-            </span>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => navigate('workspace')}
-            >
-              Open Recommendations
-            </Button>
-          </div>
         </div>
       ) : null}
 
       {actionError ? (
         <div
-          className="callout"
+          className="callout discover-callout discover-callout-danger"
           role="alert"
-          style={{
-            backgroundColor: 'var(--status-danger-bg)',
-            borderColor: 'var(--status-danger-border)',
-            color: 'var(--status-danger-text)',
-          }}
         >
-          <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+          <AlertTriangleIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
           <span>{actionError}</span>
         </div>
       ) : null}
 
-      <Card className="section-card">
-        <SectionHeader
-          title="Filter Catalog"
-          description="Search by name, package, description, or capability, or filter by category and verification status."
-          actions={
-            hasActiveFilters ? (
-              <Button variant="secondary" size="sm" onClick={clearFilters}>
-                Clear Filters
-              </Button>
-            ) : undefined
-          }
-        />
-
-        <div className="mcp-toolbar">
-          <div className="mcp-search-row">
-            <div className="mcp-search-field">
-              <div className="ui-field">
-                <label className="ui-field-label" htmlFor="mcp-discover-search">
-                  Search MCP catalog
-                </label>
-                <div className="mcp-search-input-wrap">
-                  <span className="mcp-search-icon" aria-hidden="true">
-                    <SearchIcon size={16} />
-                  </span>
-                  <Input
-                    id="mcp-discover-search"
-                    type="search"
-                    className="mcp-search-input"
-                    value={searchQuery}
-                    onChange={(event) => setSearchQuery(event.target.value)}
-                    placeholder="Search by name, package, description, or capability..."
-                    aria-label="Search MCP catalog servers"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="mcp-filter-groups">
-            <div
-              className="mcp-filter-group"
-              role="group"
-              aria-label="Filter by category"
-            >
-              <span className="mcp-filter-label">Category</span>
-              <div className="filter-pills">
+      <div className="discover-shell">
+        <aside className="discover-rail" aria-label="Catalog navigation and filters">
+          <div className="discover-rail-panel">
+            <div className="discover-rail-group">
+              <h3 className="discover-rail-title">Categories</h3>
+              <div
+                className="discover-rail-list"
+                role="group"
+                aria-label="Filter by category"
+              >
                 <button
                   type="button"
-                  className={`filter-pill ${categoryFilter === 'All' ? 'is-active' : ''}`}
+                  className={`discover-rail-item ${
+                    categoryFilter === 'All' ? 'is-active' : ''
+                  }`}
                   aria-pressed={categoryFilter === 'All'}
                   onClick={() => setCategoryFilter('All')}
                 >
-                  All
+                  <span className="discover-rail-item-main">
+                    <LayersIcon size={15} />
+                    <span>All</span>
+                  </span>
+                  <span className="discover-rail-count">{mcpServers.length}</span>
                 </button>
                 {availableCategories.map((category) => (
                   <button
                     key={category}
                     type="button"
-                    className={`filter-pill ${categoryFilter === category ? 'is-active' : ''}`}
+                    className={`discover-rail-item ${
+                      categoryFilter === category ? 'is-active' : ''
+                    }`}
                     aria-pressed={categoryFilter === category}
                     onClick={() => setCategoryFilter(category)}
                   >
-                    {category}
+                    <span className="discover-rail-item-main">
+                      <CategoryGlyph category={category} />
+                      <span>{category}</span>
+                    </span>
+                    <span className="discover-rail-count">
+                      {categoryCounts.get(category) ?? 0}
+                    </span>
                   </button>
                 ))}
               </div>
             </div>
 
-            <div
-              className="mcp-filter-group"
-              role="group"
-              aria-label="Filter by verification status"
-            >
-              <span className="mcp-filter-label">Verified</span>
-              <div className="filter-pills">
+            <div className="discover-rail-group">
+              <h3 className="discover-rail-title">Verification</h3>
+              <div
+                className="discover-rail-list"
+                role="group"
+                aria-label="Filter by verification status"
+              >
                 <button
                   type="button"
-                  className={`filter-pill ${statusFilter === 'All' ? 'is-active' : ''}`}
+                  className={`discover-rail-item ${
+                    statusFilter === 'All' ? 'is-active' : ''
+                  }`}
                   aria-pressed={statusFilter === 'All'}
                   onClick={() => setStatusFilter('All')}
                 >
-                  All
+                  <span className="discover-rail-item-main">
+                    <LayersIcon size={15} />
+                    <span>All</span>
+                  </span>
+                  <span className="discover-rail-count">{mcpServers.length}</span>
                 </button>
                 {VERIFIED_STATUS_FILTER_OPTIONS.map((statusOption) => (
                   <button
                     key={statusOption.value}
                     type="button"
-                    className={`filter-pill ${statusFilter === statusOption.value ? 'is-active' : ''}`}
+                    className={`discover-rail-item ${
+                      statusFilter === statusOption.value ? 'is-active' : ''
+                    }`}
                     aria-pressed={statusFilter === statusOption.value}
                     onClick={() => setStatusFilter(statusOption.value)}
                   >
-                    {statusOption.label}
+                    <span className="discover-rail-item-main">
+                      {getVerificationIcon(statusOption.value)}
+                      <span>{statusOption.label}</span>
+                    </span>
+                    <span className="discover-rail-count">
+                      {verificationCounts[statusOption.value] ?? 0}
+                    </span>
                   </button>
                 ))}
               </div>
             </div>
           </div>
-        </div>
-      </Card>
 
-      <div className="mcp-results-bar">
-        <span className="text-caption text-secondary">
-          Showing {filteredServers.length} of {mcpServers.length} catalog MCP
-          servers
-        </span>
-        {hasActiveFilters ? (
-          <Button variant="ghost" size="sm" onClick={clearFilters}>
-            Clear Filters
-          </Button>
-        ) : null}
+          <div className="discover-rail-panel discover-snapshot">
+            <h3 className="discover-rail-title">Catalog snapshot</h3>
+            <dl className="discover-snapshot-grid">
+              <div className="discover-snapshot-cell">
+                <dt>Total</dt>
+                <dd>{isLoading ? '—' : mcpServers.length}</dd>
+              </div>
+              <div className="discover-snapshot-cell">
+                <dt>Verified</dt>
+                <dd>{isLoading ? '—' : verifiedCount}</dd>
+              </div>
+              <div className="discover-snapshot-cell">
+                <dt>Enabled</dt>
+                <dd>{isLoading ? '—' : enabledCount}</dd>
+              </div>
+              <div className="discover-snapshot-cell">
+                <dt>In plan</dt>
+                <dd>{activeProject && isBackendReady ? draftCount : '—'}</dd>
+              </div>
+            </dl>
+            {hasActiveFilters ? (
+              <Button variant="secondary" size="sm" onClick={clearFilters}>
+                <CloseIcon size={14} />
+                Clear filters
+              </Button>
+            ) : null}
+            {activeProject ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => navigate('setup-plans')}
+              >
+                <WrenchIcon size={14} />
+                Review setup plan ({draftCount})
+              </Button>
+            ) : null}
+          </div>
+        </aside>
+
+        <section className="discover-main" aria-label="MCP server catalog">
+          <div className="discover-toolbar">
+            <div className="mcp-search-field">
+              <div className="mcp-search-input-wrap">
+                <span className="mcp-search-icon" aria-hidden="true">
+                  <SearchIcon size={17} />
+                </span>
+                <Input
+                  id="mcp-discover-search"
+                  type="search"
+                  className="mcp-search-input"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Search by server, package, capability, or description..."
+                  aria-label="Search MCP catalog servers"
+                />
+              </div>
+            </div>
+            <div className="discover-toolbar-meta">
+              <span className="discover-result-count" aria-live="polite">
+                Showing <strong>{filteredServers.length}</strong> of{' '}
+                <strong>{mcpServers.length}</strong> catalog servers
+              </span>
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  className="discover-clear-link"
+                  onClick={clearFilters}
+                >
+                  Clear filters
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          {activeFilterChips.length > 0 ? (
+            <div className="discover-chip-row" aria-label="Active filters">
+              {activeFilterChips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  className="discover-filter-chip"
+                  onClick={chip.onRemove}
+                  aria-label={`Remove filter ${chip.label}`}
+                >
+                  <span>{chip.label}</span>
+                  <CloseIcon size={12} />
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {activeProject && isBackendReady ? (
+            <div className="discover-match-bar" role="status" aria-live="polite">
+              <div className="discover-match-main">
+                <span className="discover-match-icon" aria-hidden="true">
+                  <SparklesIcon size={17} />
+                </span>
+                <div className="discover-match-copy">
+                  <div className="discover-match-title-row">
+                    <span className="discover-match-title">
+                      Project match · {activeProject.name}
+                    </span>
+                    {insights.recommendationsLoading ? (
+                      <Badge tone="neutral">Scoring…</Badge>
+                    ) : insights.recommendationsError ? (
+                      <Badge tone="danger">Unavailable</Badge>
+                    ) : analysisReady ? (
+                      <Badge tone="success">Analysis ready</Badge>
+                    ) : (
+                      <Badge tone="neutral">Analysis not run</Badge>
+                    )}
+                    {!insights.recommendationsLoading &&
+                    !insights.recommendationsError &&
+                    recommendationCount > 0 ? (
+                      <Badge tone="info">
+                        {recommendationCount} recommendation
+                        {recommendationCount === 1 ? '' : 's'}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <p className="discover-match-meta">
+                    {insights.recommendationsLoading
+                      ? 'Loading project recommendations…'
+                      : insights.recommendationsError
+                        ? insights.recommendationsError
+                        : recommendationCount > 0
+                          ? `Ranked against your saved requirements${
+                              insights.recommendations?.generated_at
+                                ? ` · generated ${formatTimestamp(
+                                    insights.recommendations.generated_at,
+                                  )}`
+                                : ''
+                            }${
+                              (insights.recommendations?.uncovered_capabilities
+                                ?.length ?? 0) > 0
+                                ? ` · ${
+                                    insights.recommendations?.uncovered_capabilities
+                                      .length
+                                  } uncovered capabilit${
+                                    insights.recommendations?.uncovered_capabilities
+                                      .length === 1
+                                      ? 'y'
+                                      : 'ies'
+                                  }`
+                                : ''
+                            }`
+                          : 'No compatibility scores yet. Run requirement analysis and MCP discovery in the project workspace to match servers to this project.'}
+                  </p>
+                </div>
+              </div>
+              <div className="discover-match-actions">
+                {insights.recommendationsError ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void insights.refresh()}
+                  >
+                    <RefreshIcon size={14} />
+                    Retry
+                  </Button>
+                ) : null}
+                <Button
+                  variant={
+                    recommendationCount === 0 && !insights.recommendationsLoading
+                      ? 'primary'
+                      : 'secondary'
+                  }
+                  size="sm"
+                  onClick={() => navigate('workspace')}
+                >
+                  {recommendationCount === 0
+                    ? 'Run discovery in Workspace'
+                    : 'Open Workspace'}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {isLoading ? (
+            <div
+              className="mcp-card-grid"
+              aria-busy="true"
+              aria-label="Loading MCP catalog"
+            >
+              {Array.from({ length: 6 }).map((_, index) => (
+                <div
+                  key={index}
+                  className="discover-skeleton-card"
+                  aria-hidden="true"
+                >
+                  <div className="discover-skeleton-head">
+                    <span className="discover-skeleton-block is-glyph" />
+                    <div className="discover-skeleton-copy">
+                      <span className="discover-skeleton-line is-title" />
+                      <span className="discover-skeleton-line is-short" />
+                    </div>
+                  </div>
+                  <span className="discover-skeleton-line" />
+                  <span className="discover-skeleton-line" />
+                  <span className="discover-skeleton-line is-medium" />
+                  <span className="discover-skeleton-block is-panel" />
+                </div>
+              ))}
+            </div>
+          ) : !isBackendReady ? (
+            <div className="discover-state-card">
+              <EmptyState
+                icon={<InfoIcon size={20} />}
+                title={
+                  !apiReachable
+                    ? 'Backend API unreachable'
+                    : backendHealth?.database.status === 'not_configured'
+                      ? 'Database not configured'
+                      : 'Database unavailable'
+                }
+                description={
+                  error ||
+                  'Connect to the FastAPI backend and PostgreSQL database to browse the MCP catalog.'
+                }
+                action={
+                  <Button
+                    variant="primary"
+                    disabled={isRefreshing}
+                    onClick={() => void refreshAll()}
+                  >
+                    <RefreshIcon size={15} />
+                    {isRefreshing ? 'Retrying…' : 'Retry Connection'}
+                  </Button>
+                }
+              />
+            </div>
+          ) : mcpServers.length === 0 ? (
+            <div className="discover-state-card">
+              <EmptyState
+                icon={<DiscoverIcon size={20} />}
+                title="MCP catalog is empty"
+                description="No records found in public.mcp_servers. Run database/supabase/seed/0001_mcp_servers_seed.sql against your Supabase PostgreSQL database and click Refresh."
+                action={
+                  <Button
+                    variant="primary"
+                    disabled={isRefreshing}
+                    onClick={() => void refreshAll()}
+                  >
+                    <RefreshIcon size={15} />
+                    {isRefreshing ? 'Refreshing…' : 'Refresh Catalog'}
+                  </Button>
+                }
+              />
+            </div>
+          ) : filteredServers.length === 0 ? (
+            <div className="discover-state-card">
+              <EmptyState
+                icon={<DiscoverIcon size={20} />}
+                title="No matching servers"
+                description="No MCP catalog entries match your current search query or filters."
+                action={
+                  <Button variant="primary" onClick={clearFilters}>
+                    Clear Filters
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+            <div className="mcp-card-grid">
+              {filteredServers.map((server) => (
+                <McpServerCard
+                  key={server.id}
+                  server={server}
+                  hasActiveProject={Boolean(activeProject)}
+                  isBusy={busyServerId === server.id}
+                  recommendation={recommendationMap.get(server.id) ?? null}
+                  inSetupPlan={draftServerIds.has(server.id)}
+                  onViewDetails={(selected) => setDetailServerId(selected.id)}
+                  onToggleEnabled={(selected) =>
+                    void handleToggle(selected, !selected.enabled)
+                  }
+                  onToggleSetupPlan={handleToggleSetupPlan}
+                />
+              ))}
+            </div>
+          )}
+        </section>
       </div>
-
-      {isLoading ? (
-        <EmptyState
-          icon={<DiscoverIcon size={20} />}
-          title="Loading MCP catalog…"
-          description="Fetching server metadata from the FastAPI backend."
-        />
-      ) : !isBackendReady ? (
-        <EmptyState
-          icon={<InfoIcon size={20} />}
-          title={
-            !apiReachable
-              ? 'Backend API unreachable'
-              : backendHealth?.database.status === 'not_configured'
-                ? 'Database not configured'
-                : 'Database unavailable'
-          }
-          description={
-            error ||
-            'Connect to the FastAPI backend and PostgreSQL database to browse the MCP catalog.'
-          }
-          action={
-            <Button
-              variant="primary"
-              disabled={isRefreshing}
-              onClick={() => void refreshAll()}
-            >
-              {isRefreshing ? 'Retrying…' : 'Retry Connection'}
-            </Button>
-          }
-        />
-      ) : mcpServers.length === 0 ? (
-        <EmptyState
-          icon={<DiscoverIcon size={20} />}
-          title="MCP catalog is empty"
-          description="No records found in public.mcp_servers. Run database/supabase/seed/0001_mcp_servers_seed.sql against your Supabase PostgreSQL database and click Refresh."
-          action={
-            <Button
-              variant="primary"
-              disabled={isRefreshing}
-              onClick={() => void refreshAll()}
-            >
-              {isRefreshing ? 'Refreshing…' : 'Refresh Catalog'}
-            </Button>
-          }
-        />
-      ) : filteredServers.length === 0 ? (
-        <EmptyState
-          icon={<DiscoverIcon size={20} />}
-          title="No matching servers"
-          description="No MCP catalog entries match your current search query or filters."
-          action={
-            <Button variant="primary" onClick={clearFilters}>
-              Clear Filters
-            </Button>
-          }
-        />
-      ) : (
-        <div className="mcp-card-grid">
-          {filteredServers.map((server) => (
-            <McpServerCard
-              key={server.id}
-              server={server}
-              hasActiveProject={Boolean(activeProject)}
-              isBusy={busyServerId === server.id}
-              onViewDetails={(selected) => setDetailServerId(selected.id)}
-              onToggleEnabled={(selected) =>
-                void handleToggle(selected, !selected.enabled)
-              }
-            />
-          ))}
-        </div>
-      )}
 
       <McpServerDetailModal
         server={detailServer}
@@ -422,10 +735,15 @@ export function McpDiscoverPage(): ReactElement {
         hasActiveProject={Boolean(activeProject)}
         activeProjectName={activeProject?.name}
         isBusy={detailServer !== null && busyServerId === detailServer.id}
+        recommendation={detailRecommendation}
+        inSetupPlan={
+          detailServer ? draftServerIds.has(detailServer.id) : false
+        }
         onClose={() => setDetailServerId(null)}
         onToggleEnabled={(server, nextEnabled) =>
           void handleToggle(server, nextEnabled)
         }
+        onToggleSetupPlan={handleToggleSetupPlan}
       />
     </div>
   );

@@ -1,3 +1,4 @@
+import type { RecommendationItem } from '../../types';
 import type { BadgeTone } from '../ui';
 
 export interface StatusMeta {
@@ -31,7 +32,7 @@ export const VERIFIED_STATUS_FILTER_OPTIONS: ReadonlyArray<StatusMeta> = [
 ];
 
 export function getVerifiedStatusMeta(status: string): StatusMeta {
-  const normalized = status.toLowerCase();
+  const normalized = (status ?? '').toLowerCase();
   return (
     VERIFIED_STATUS_META[normalized] ?? {
       value: normalized,
@@ -76,16 +77,67 @@ export function getInstallationStatusMeta(status?: string): StatusMeta {
 }
 
 export function getCategoryTone(category: string): BadgeTone {
-  switch (category) {
-    case 'Development':
+  switch ((category ?? '').toLowerCase()) {
+    case 'development':
       return 'info';
-    case 'Database':
+    case 'database':
       return 'success';
-    case 'Design':
+    case 'design':
       return 'warning';
-    case 'Productivity':
+    case 'productivity':
       return 'neutral';
+    case 'ai':
+    case 'cloud':
+      return 'info';
+    case 'security':
+      return 'danger';
     default:
       return 'neutral';
   }
+}
+
+export function getRegistrySourceLabel(source?: string | null): string {
+  const normalized = (source ?? '').trim().toLowerCase();
+  if (!normalized) return 'Catalog';
+  if (normalized === 'official_registry' || normalized === 'mcp_registry') {
+    return 'Official Registry';
+  }
+  if (
+    normalized === 'local_catalog' ||
+    normalized === 'catalog' ||
+    normalized === 'seed'
+  ) {
+    return 'Local Catalog';
+  }
+  return (source ?? '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+export interface RecommendationCompatibilityMeta {
+  label: string;
+  tone: BadgeTone;
+  variant: 'full' | 'partial' | 'unscored';
+}
+
+export function getRecommendationCompatibilityMeta(
+  recommendation?: RecommendationItem | null,
+): RecommendationCompatibilityMeta {
+  if (!recommendation) {
+    return { label: 'Not scored', tone: 'neutral', variant: 'unscored' };
+  }
+  if (recommendation.match_type === 'full') {
+    return { label: 'Strong match', tone: 'success', variant: 'full' };
+  }
+  return { label: 'Partial match', tone: 'warning', variant: 'partial' };
+}
+
+export function clampMatchScore(value: number | null | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(100, value));
+}
+
+export function formatMatchScore(value: number | null | undefined): string {
+  const clamped = clampMatchScore(value);
+  return Number.isInteger(clamped) ? String(clamped) : clamped.toFixed(1);
 }

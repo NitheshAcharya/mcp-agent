@@ -23,14 +23,21 @@ import type {
   SetupPlanStatus,
 } from '../../types';
 import {
+  AlertTriangleIcon,
   Badge,
   Button,
   CheckIcon,
+  ClockIcon,
   InfoIcon,
   Input,
+  KeyIcon,
+  LockIcon,
   Modal,
+  PlayIcon,
+  ShieldIcon,
   Textarea,
   Toggle,
+  WrenchIcon,
   type BadgeTone,
 } from '../ui';
 import {
@@ -39,6 +46,10 @@ import {
   getSafeExternalUrl,
   getVerificationMeta,
 } from './RecommendationDetailModal';
+import {
+  derivePlanStages,
+  type WorkflowState,
+} from './PlanWorkflowParts';
 
 export type SetupPlanTabId = 'overview' | 'config' | 'security' | 'history';
 export type SetupPlanDecisionMode = 'approve' | 'reject';
@@ -81,7 +92,32 @@ export const RISK_META: Record<RiskLevel, { label: string; tone: BadgeTone }> = 
 };
 
 export const APPROVAL_DISCLAIMER_TEXT =
-  'Approving this plan authorizes it for Phase 7. It will NOT install packages or modify your local machine.';
+  'Approving this plan authorizes it for Local Agent execution. It will NOT install packages or modify your local machine until you execute it in the Execution Monitor.';
+
+const INSTALLATION_STAGES: ReadonlyArray<string> = [
+  'Queued',
+  'Agent connected',
+  'Validating',
+  'Installing',
+  'Configuring',
+  'Verifying',
+  'Completed',
+];
+
+function workflowStateIcon(state: WorkflowState, size = 14): ReactElement {
+  switch (state) {
+    case 'complete':
+      return <CheckIcon size={size} />;
+    case 'attention':
+      return <AlertTriangleIcon size={size} />;
+    case 'blocked':
+      return <LockIcon size={size} />;
+    case 'ready':
+      return <PlayIcon size={size} />;
+    default:
+      return <ClockIcon size={size} />;
+  }
+}
 
 function getHistoryActionMeta(action: string): {
   label: string;
@@ -304,7 +340,7 @@ export function SetupPlanDecisionDialog({
           ].join(' ')}
           role="note"
         >
-          <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+          <InfoIcon size={16} className="ws-callout-icon" />
           <span>
             {isApprove ? (
               <>
@@ -324,7 +360,7 @@ export function SetupPlanDecisionDialog({
 
         {blockedApprove ? (
           <div className="callout ai-callout-warning" role="alert">
-            <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <InfoIcon size={16} className="ws-callout-icon" />
             <span>
               This plan is missing required information and cannot be approved
               yet. Open the plan to provide missing non-secret configuration
@@ -335,7 +371,7 @@ export function SetupPlanDecisionDialog({
 
         {error ? (
           <div className="callout ai-callout-danger" role="alert">
-            <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <InfoIcon size={16} className="ws-callout-icon" />
             <span>{error}</span>
           </div>
         ) : null}
@@ -344,7 +380,7 @@ export function SetupPlanDecisionDialog({
           label="Decision Notes (Optional)"
           placeholder={
             isApprove
-              ? 'e.g., Reviewed permissions and verified target package for Phase 7.'
+              ? 'e.g., Reviewed permissions and verified target package for Local Agent execution.'
               : 'e.g., Prefer an alternative server with narrower filesystem permissions.'
           }
           rows={3}
@@ -444,6 +480,85 @@ export function SetupPlanDetailModal({
   ).length;
   const missingCount = planData.missing_information.length;
   const cannotApprove = plan.status === 'needs_information';
+  const requiredPrereqCount = planData.prerequisites.filter(
+    (prereq) => prereq.required,
+  ).length;
+  const planStageStates = new Map(
+    derivePlanStages(plan).map((stage) => [stage.id, stage.state]),
+  );
+  const workflowTiles: ReadonlyArray<{
+    id: string;
+    label: string;
+    value: string;
+    detail: string;
+    state: WorkflowState;
+    icon: ReactElement;
+  }> = [
+    {
+      id: 'prerequisites',
+      label: 'Prerequisites',
+      value: `${planData.prerequisites.length} listed${requiredPrereqCount > 0 ? ` · ${requiredPrereqCount} required` : ''}`,
+      detail:
+        planData.runtime_dependencies.length > 0
+          ? `${planData.runtime_dependencies.length} runtime dependenc${planData.runtime_dependencies.length === 1 ? 'y' : 'ies'}`
+          : 'No runtime dependencies listed',
+      state: missingCount > 0 ? 'attention' : 'complete',
+      icon: <WrenchIcon size={14} />,
+    },
+    {
+      id: 'config',
+      label: 'Configuration readiness',
+      value: `${editableFields.length} editable field${editableFields.length === 1 ? '' : 's'} · ${planData.required_env_vars.length} env var${planData.required_env_vars.length === 1 ? '' : 's'}`,
+      detail:
+        secretEnvCount > 0
+          ? `${secretEnvCount} secret value${secretEnvCount === 1 ? '' : 's'} — never entered in the browser`
+          : 'No secret values required',
+      state: missingCount > 0 ? 'attention' : 'complete',
+      icon: <KeyIcon size={14} />,
+    },
+    {
+      id: 'permissions',
+      label: 'Permission review',
+      value: `${planData.required_permissions.length} scope${planData.required_permissions.length === 1 ? '' : 's'} · ${highRiskCount} high-risk`,
+      detail:
+        highRiskCount > 0
+          ? 'Review high-risk scopes in Permissions & Security'
+          : 'No high-risk permission scopes',
+      state: planStageStates.get('permissions') ?? 'active',
+      icon: <ShieldIcon size={14} />,
+    },
+    {
+      id: 'approval',
+      label: 'Approval state',
+      value: statusMeta.label,
+      detail:
+        plan.status === 'approved' && plan.approved_at
+          ? `Approved ${formatTimestamp(plan.approved_at)}`
+          : plan.status === 'needs_information'
+            ? 'Blocked until missing information is resolved'
+            : plan.status === 'rejected'
+              ? 'Rejected — edit or regenerate to resubmit'
+              : 'Pending your decision',
+      state: planStageStates.get('approval') ?? 'active',
+      icon: <LockIcon size={14} />,
+    },
+    {
+      id: 'handoff',
+      label: 'Execution handoff',
+      value:
+        plan.status === 'approved'
+          ? 'Ready — awaiting execution'
+          : plan.status === 'rejected'
+            ? 'Unavailable'
+            : 'Awaiting approval',
+      detail:
+        plan.status === 'approved'
+          ? 'Dispatch from Execution Monitor to a Local Agent'
+          : 'Not yet dispatched to a Local Agent',
+      state: planStageStates.get('handoff') ?? 'pending',
+      icon: <PlayIcon size={14} />,
+    },
+  ];
 
   const safeDocLinks = planData.documentation_links
     .map((link) => ({
@@ -487,7 +602,7 @@ export function SetupPlanDetailModal({
       if (isAbortedError(err) || controller.signal.aborted) return;
       if (err instanceof ApiError && err.code === 'secret_value_rejected') {
         setSaveError(
-          `Secret value rejected: ${err.message} Remove any API keys, tokens, or credentials — secrets will be supplied securely in Phase 7.`,
+          `Secret value rejected: ${err.message} Remove any API keys, tokens, or credentials — secrets are supplied via your OS keyring or local environment during Local Agent execution.`,
         );
       } else {
         setSaveError(
@@ -620,7 +735,7 @@ export function SetupPlanDetailModal({
             ].join(' ')}
             role="note"
           >
-            <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <InfoIcon size={16} className="ws-callout-icon" />
             <span>
               {isApprove ? (
                 <>
@@ -639,7 +754,7 @@ export function SetupPlanDetailModal({
 
           {decisionError ? (
             <div className="callout ai-callout-danger" role="alert">
-              <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <InfoIcon size={16} className="ws-callout-icon" />
               <span>{decisionError}</span>
             </div>
           ) : null}
@@ -648,7 +763,7 @@ export function SetupPlanDetailModal({
             label="Decision Notes (Optional)"
             placeholder={
               isApprove
-                ? 'e.g., Reviewed permissions and verified target package for Phase 7.'
+                ? 'e.g., Reviewed permissions and verified target package for Local Agent execution.'
                 : 'e.g., Requires narrower access scope before approval.'
             }
             rows={3}
@@ -724,8 +839,8 @@ export function SetupPlanDetailModal({
         <Badge tone={verificationMeta.tone}>{verificationMeta.label}</Badge>
         {secretEnvCount > 0 ? (
           <Badge tone="neutral">
-            {secretEnvCount} Secret Env Var{secretEnvCount === 1 ? '' : 's'}{' '}
-            (Phase 7)
+            {secretEnvCount} Secret Env Var{secretEnvCount === 1 ? '' : 's'} (Local
+            Agent)
           </Badge>
         ) : null}
         {highRiskCount > 0 ? (
@@ -742,7 +857,7 @@ export function SetupPlanDetailModal({
 
       {cannotApprove ? (
         <div className="callout ai-callout-warning" role="status">
-          <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+          <InfoIcon size={16} className="ws-callout-icon" />
           <span>
             <strong>Approval Disabled:</strong> This plan currently has status{' '}
             <em>Needs Information</em>. Review the missing items in Configuration
@@ -753,7 +868,7 @@ export function SetupPlanDetailModal({
 
       {actionError ? (
         <div className="callout ai-callout-danger" role="alert">
-          <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+          <InfoIcon size={16} className="ws-callout-icon" />
           <span>{actionError}</span>
         </div>
       ) : null}
@@ -794,11 +909,58 @@ export function SetupPlanDetailModal({
       {activeTab === 'overview' ? (
         <div className="sp-tab-panel" role="tabpanel">
           <div className="callout callout-info" role="note">
-            <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <InfoIcon size={16} className="ws-callout-icon" />
             <span>
-              <strong>Phase 6 — Review &amp; Approval Only:</strong>{' '}
+              <strong>Review &amp; Approval Only:</strong>{' '}
               {APPROVAL_DISCLAIMER_TEXT}
             </span>
+          </div>
+
+          <div className="rec-detail-section">
+            <h3 className="rec-detail-heading">Workflow Overview</h3>
+            <div className="sp-flow-overview" role="list">
+              {workflowTiles.map((tile) => (
+                <div
+                  key={tile.id}
+                  role="listitem"
+                  className={`sp-flow-tile is-${tile.state}`}
+                >
+                  <div className="sp-flow-tile-head">
+                    <span className="sp-flow-tile-icon" aria-hidden="true">
+                      {tile.icon}
+                    </span>
+                    <span className="sp-flow-tile-label">{tile.label}</span>
+                    <span className="sp-flow-tile-state" aria-hidden="true">
+                      {workflowStateIcon(tile.state)}
+                    </span>
+                  </div>
+                  <span className="sp-flow-tile-value">{tile.value}</span>
+                  <span className="sp-flow-tile-detail">{tile.detail}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rec-detail-section">
+            <div className="split-row">
+              <h3 className="rec-detail-heading">
+                Installation stages (run by Local Agent after execution)
+              </h3>
+              <Badge tone="neutral">Planned — Awaiting Execution</Badge>
+            </div>
+            <p className="text-caption text-muted">
+              These stages are not running yet. They execute in the Execution
+              Monitor only after you approve this plan and dispatch it to a
+              connected Local Agent.
+            </p>
+            <ol className="sp-install-stages" aria-label="Planned installation stages">
+              {INSTALLATION_STAGES.map((stage, index) => (
+                <li key={stage} className="sp-install-stage">
+                  <span className="sp-install-stage-index">{index + 1}</span>
+                  <span>{stage}</span>
+                </li>
+              ))}
+            </ol>
           </div>
 
           <div className="rec-detail-section">
@@ -952,7 +1114,7 @@ export function SetupPlanDetailModal({
         <div className="sp-tab-panel" role="tabpanel">
           {plan.status === 'approved' ? (
             <div className="callout ai-callout-warning" role="note">
-              <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <InfoIcon size={16} className="ws-callout-icon" />
               <span>
                 <strong>Editing an Approved Plan:</strong> Saving configuration
                 changes will automatically move this plan back to{' '}
@@ -963,14 +1125,14 @@ export function SetupPlanDetailModal({
 
           {saveError ? (
             <div className="callout ai-callout-danger" role="alert">
-              <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <InfoIcon size={16} className="ws-callout-icon" />
               <span>{saveError}</span>
             </div>
           ) : null}
 
           {saveSuccess ? (
             <div className="callout rec-callout-success" role="status">
-              <CheckIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <CheckIcon size={16} className="ws-callout-icon" />
               <span>{saveSuccess}</span>
             </div>
           ) : null}
@@ -986,7 +1148,7 @@ export function SetupPlanDetailModal({
             </div>
             <p className="text-caption text-muted">
               Only non-secret parameters are editable here. Never enter API keys,
-              tokens, or credentials in Phase 6 forms.
+              tokens, or credentials in the browser.
             </p>
 
             {editableFields.length > 0 ? (
@@ -1103,16 +1265,16 @@ export function SetupPlanDetailModal({
           <div className="rec-detail-section">
             <div className="split-row">
               <h3 className="rec-detail-heading">
-                Required Environment Variables (Secrets Excluded in Phase 6)
+                Required Environment Variables (Secrets Never Entered in Browser)
               </h3>
               <Badge tone="neutral">
                 {planData.required_env_vars.length} Declared
               </Badge>
             </div>
             <p className="text-caption text-muted">
-              Secret values are intentionally not collected or stored in the
-              browser or backend during Phase 6. They will be supplied securely
-              in Phase 7 via the local agent.
+              Secret values are never entered or stored in the browser. Supply
+              them via your OS keyring or local environment during Local Agent
+              execution.
             </p>
             {planData.required_env_vars.length > 0 ? (
               <div className="sp-env-table-wrap">
@@ -1122,7 +1284,7 @@ export function SetupPlanDetailModal({
                       <th>Variable Name</th>
                       <th>Requirement</th>
                       <th>Description</th>
-                      <th>Supply Phase</th>
+                      <th>Supplied During</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1146,7 +1308,7 @@ export function SetupPlanDetailModal({
                         <td>{envVar.description || '—'}</td>
                         <td className="text-caption text-muted">
                           {envVar.supply_phase ||
-                            'Phase 7 (Secure Local Agent)'}
+                            'Local Agent execution (OS keyring / local env)'}
                         </td>
                       </tr>
                     ))}
@@ -1171,7 +1333,9 @@ export function SetupPlanDetailModal({
             </div>
             <p className="text-caption text-muted">
               Blueprint uses <code>&lt;ENV_VAR_NAME&gt;</code> placeholders for
-              secrets and does not execute any commands.
+              secrets and does not execute any commands. Real secret values are
+              supplied via your OS keyring or local environment during Local
+              Agent execution.
             </p>
             <pre className="rec-json-preview">
               <code>{serializeBlueprint(planData.proposed_config)}</code>
@@ -1184,7 +1348,7 @@ export function SetupPlanDetailModal({
         <div className="sp-tab-panel" role="tabpanel">
           {missingCount > 0 ? (
             <div className="callout ai-callout-warning" role="status">
-              <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <InfoIcon size={16} className="ws-callout-icon" />
               <div className="ai-callout-content">
                 <strong>Missing Information ({missingCount})</strong>
                 <ul className="ai-note-list">
@@ -1282,7 +1446,7 @@ export function SetupPlanDetailModal({
         <div className="sp-tab-panel" role="tabpanel">
           {plan.approval_notes ? (
             <div className="callout callout-info" role="note">
-              <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <InfoIcon size={16} className="ws-callout-icon" />
               <span>
                 <strong>Latest Decision Notes:</strong> {plan.approval_notes}
               </span>

@@ -113,6 +113,10 @@ npm.cmd test
 npm.cmd run build
 ```
 
+## 6. Deploy the Frontend to Vercel
+
+The frontend includes Vercel build configuration (`vercel.json` at the repo root and in `frontend/`). Set `VITE_API_BASE_URL` to your publicly hosted FastAPI backend and add the Vercel origin to backend `CORS_ORIGINS`. See [Vercel Deployment](./vercel-deployment.md) for step-by-step instructions. The backend and Local Agent remain hosted separately because Vercel Functions do not support the Local Agent WebSocket execution model.
+
 ## Troubleshooting
 
 | Issue | Fix |

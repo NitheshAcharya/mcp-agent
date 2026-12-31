@@ -20,13 +20,18 @@ import type {
 } from '../../types';
 import {
   Badge,
+  BoxIcon,
   Button,
   Card,
   CheckIcon,
+  CloseIcon,
   EmptyState,
   InfoIcon,
+  PlayIcon,
   SectionHeader,
   ServerIcon,
+  ShieldIcon,
+  WrenchIcon,
 } from '../ui';
 import {
   APPROVAL_DISCLAIMER_TEXT,
@@ -37,12 +42,18 @@ import {
   STATUS_META,
   type SetupPlanDecisionMode,
 } from './SetupPlanDetailModal';
+import {
+  PlanStageRail,
+  SetupWorkflowRail,
+} from './PlanWorkflowParts';
 
 export interface SetupPlansPanelProps {
   projectId: string;
   selectedServers: SelectedServerSummary[];
   onClearSelection?: () => void;
+  onRemoveServer?: (serverId: string) => void;
   onPlansChanged?: () => void;
+  onOpenExecution?: () => void;
 }
 
 const STATUS_FILTER_OPTIONS: ReadonlyArray<{
@@ -65,7 +76,9 @@ export function SetupPlansPanel({
   projectId,
   selectedServers,
   onClearSelection,
+  onRemoveServer,
   onPlansChanged,
+  onOpenExecution,
 }: SetupPlansPanelProps): ReactElement {
   const [plans, setPlans] = useState<SetupPlan[]>([]);
   const [statusFilter, setStatusFilter] = useState<SetupPlanStatus | 'all'>(
@@ -225,13 +238,17 @@ export function SetupPlansPanel({
   );
 
   const approvedCount = statusCounts.approved ?? 0;
+  const underReviewCount = statusCounts.under_review ?? 0;
+  const draftCount = statusCounts.draft ?? 0;
+  const needsInfoCount = statusCounts.needs_information ?? 0;
+  const rejectedCount = statusCounts.rejected ?? 0;
 
   return (
     <section id="setup-plans-section" aria-label="Setup Plans and Approval">
-      <Card className="section-card sp-panel-card">
+      <Card className="section-card sp-panel-card ws-premium-card">
         <SectionHeader
           title="Setup Plans & Approval"
-          description="Generate deterministic, reviewable setup plans for selected MCP servers. Configure non-secret options, inspect permissions and security advisories, and approve plans for Phase 7 without installing anything."
+          description="Generate deterministic, reviewable setup plans for selected MCP servers. Configure non-secret options, inspect permissions and security advisories, and approve plans for Local Agent execution. Nothing is installed from this page."
           badge={
             <Badge tone={approvedCount > 0 ? 'success' : 'neutral'}>
               {plans.length} Plan{plans.length === 1 ? '' : 's'}
@@ -239,25 +256,76 @@ export function SetupPlansPanel({
             </Badge>
           }
           actions={
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={isLoading || isGenerating}
-              onClick={() => void loadPlans(projectId)}
-            >
-              Refresh
-            </Button>
+            <div className="action-row">
+              {onOpenExecution ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={onOpenExecution}
+                >
+                  <PlayIcon size={14} />
+                  Execution Monitor
+                </Button>
+              ) : null}
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={isLoading || isGenerating}
+                onClick={() => void loadPlans(projectId)}
+              >
+                Refresh
+              </Button>
+            </div>
           }
         />
 
-        {/* Phase 6 Safety Notice */}
+        {/* Visual Setup Workflow Rail */}
+        <SetupWorkflowRail
+          selectedCount={selectedServers.length}
+          plans={plans}
+          icons={{
+            select: ServerIcon,
+            generate: BoxIcon,
+            configure: WrenchIcon,
+            approve: ShieldIcon,
+            execute: PlayIcon,
+          }}
+        />
+
+        {/* Safety Notice */}
         <div className="callout callout-info" role="note">
-          <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+          <InfoIcon size={16} className="ws-callout-icon" />
           <span>
             <strong>Review &amp; Approval Only:</strong>{' '}
-            {APPROVAL_DISCLAIMER_TEXT} Secret API keys and credentials are not
-            collected during Phase 6.
+            {APPROVAL_DISCLAIMER_TEXT} Secret API keys and credentials are never
+            entered in the browser — supply them via your OS keyring or local
+            environment during Local Agent execution.
           </span>
+        </div>
+
+        <div className="sp-stats-strip" aria-label="Setup plan summary">
+          <div className="sp-stat-item">
+            <span className="sp-stat-label">Total plans</span>
+            <span className="sp-stat-value">{plans.length}</span>
+          </div>
+          <div className="sp-stat-item is-approved">
+            <span className="sp-stat-label">Approved</span>
+            <span className="sp-stat-value">{approvedCount}</span>
+          </div>
+          <div className="sp-stat-item is-review">
+            <span className="sp-stat-label">In review / draft</span>
+            <span className="sp-stat-value">
+              {underReviewCount + draftCount}
+            </span>
+          </div>
+          <div className="sp-stat-item is-attention">
+            <span className="sp-stat-label">Needs information</span>
+            <span className="sp-stat-value">{needsInfoCount}</span>
+          </div>
+          <div className="sp-stat-item">
+            <span className="sp-stat-label">Rejected</span>
+            <span className="sp-stat-value">{rejectedCount}</span>
+          </div>
         </div>
 
         {/* Selected Servers Chip Bar & Generator */}
@@ -278,13 +346,25 @@ export function SetupPlansPanel({
                         {server.packageName}
                       </code>
                     ) : null}
+                    {onRemoveServer ? (
+                      <button
+                        type="button"
+                        className="sp-selected-chip-remove"
+                        aria-label={`Remove ${server.name} from selection`}
+                        title="Remove from selection"
+                        disabled={isGenerating}
+                        onClick={() => onRemoveServer(server.id)}
+                      >
+                        <CloseIcon size={11} />
+                      </button>
+                    ) : null}
                   </span>
                 ))}
               </div>
             ) : (
               <span className="text-caption text-muted">
-                Select one or more servers in MCP Server Recommendations above
-                to generate setup plans.
+                Select one or more servers in Project Workspace → MCP Server
+                Recommendations to generate setup plans.
               </span>
             )}
           </div>
@@ -305,7 +385,7 @@ export function SetupPlansPanel({
               disabled={selectedServers.length === 0 || isGenerating}
               title={
                 selectedServers.length === 0
-                  ? 'Select at least one recommended MCP server above'
+                  ? 'Select at least one recommended MCP server first'
                   : 'Generate reviewable setup plans without installing anything'
               }
               onClick={() => void handleGeneratePlans()}
@@ -320,7 +400,7 @@ export function SetupPlansPanel({
         {/* Errors / Success Feedback */}
         {loadError ? (
           <div className="callout ai-callout-danger" role="alert">
-            <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <InfoIcon size={16} className="ws-callout-icon" />
             <div className="ai-callout-content">
               <strong>Failed to Load Setup Plans</strong>
               <span>{loadError}</span>
@@ -340,7 +420,7 @@ export function SetupPlansPanel({
 
         {generateError ? (
           <div className="callout ai-callout-danger" role="alert">
-            <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <InfoIcon size={16} className="ws-callout-icon" />
             <div className="ai-callout-content">
               <strong>Setup Plan Generation Failed</strong>
               <span>{generateError}</span>
@@ -350,7 +430,7 @@ export function SetupPlansPanel({
 
         {generateSuccess ? (
           <div className="callout rec-callout-success" role="status">
-            <CheckIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <CheckIcon size={16} className="ws-callout-icon" />
             <span>{generateSuccess}</span>
           </div>
         ) : null}
@@ -394,7 +474,7 @@ export function SetupPlansPanel({
           <EmptyState
             icon={<ServerIcon size={18} />}
             title="No setup plans yet"
-            description="Select one or more servers from MCP Server Recommendations above and click Generate Setup Plan(s) to create a reviewable Phase 6 blueprint."
+            description="Select one or more servers in Project Workspace → MCP Server Recommendations and click Generate Setup Plan(s) to create a reviewable setup blueprint."
           />
         ) : filteredPlans.length === 0 ? (
           <EmptyState
@@ -432,27 +512,45 @@ export function SetupPlansPanel({
               const highRiskCount = planData.required_permissions.filter(
                 (perm) => perm.risk_level === 'high',
               ).length;
+              const editableConfigCount =
+                planData.configuration_fields.filter(
+                  (field) => !field.is_secret,
+                ).length;
+              const envVarCount = planData.required_env_vars.length;
               const secretEnvCount = planData.required_env_vars.filter(
                 (envVar) => envVar.is_secret,
+              ).length;
+              const requiredPrereqCount = planData.prerequisites.filter(
+                (prereq) => prereq.required,
               ).length;
               const cannotApprove = plan.status === 'needs_information';
 
               return (
-                <article key={plan.id} className="sp-card">
+                <article
+                  key={plan.id}
+                  className={`sp-card ws-plan-card is-status-${plan.status}`}
+                >
                   <div className="sp-card-header">
-                    <div className="rec-card-heading">
-                      <h3 className="rec-card-name">{serverName}</h3>
-                      <span className="rec-card-identifier text-mono">
-                        {serverIdentifier}
+                    <div className="ws-plan-title-row">
+                      <span className="ws-plan-glyph" aria-hidden="true">
+                        <BoxIcon size={18} />
+                      </span>
+                      <div className="rec-card-heading">
+                        <h3 className="rec-card-name">{serverName}</h3>
+                        <span className="rec-card-identifier text-mono">
+                          {serverIdentifier}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="ws-plan-header-meta">
+                      <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+                      <span className="text-caption text-muted">
+                        Updated {formatTimestamp(plan.updated_at)}
                       </span>
                     </div>
-                    <span className="text-caption text-muted">
-                      Updated {formatTimestamp(plan.updated_at)}
-                    </span>
                   </div>
 
                   <div className="badge-row">
-                    <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
                     <Badge tone={complexityMeta.tone}>
                       {complexityMeta.label}
                     </Badge>
@@ -479,6 +577,46 @@ export function SetupPlansPanel({
                     ) : null}
                   </div>
 
+                  <PlanStageRail plan={plan} />
+
+                  <div className="sp-plan-facts">
+                    <div className="sp-plan-fact">
+                      <span className="sp-plan-fact-label">Prerequisites</span>
+                      <span className="sp-plan-fact-value">
+                        {planData.prerequisites.length} listed
+                        {requiredPrereqCount > 0
+                          ? ` · ${requiredPrereqCount} required`
+                          : ''}
+                      </span>
+                    </div>
+                    <div className="sp-plan-fact">
+                      <span className="sp-plan-fact-label">Configuration</span>
+                      <span className="sp-plan-fact-value">
+                        {editableConfigCount} editable field
+                        {editableConfigCount === 1 ? '' : 's'} · {envVarCount}{' '}
+                        env var{envVarCount === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                    <div className="sp-plan-fact">
+                      <span className="sp-plan-fact-label">Permissions</span>
+                      <span className="sp-plan-fact-value">
+                        {planData.required_permissions.length} scope
+                        {planData.required_permissions.length === 1 ? '' : 's'}
+                        {highRiskCount > 0
+                          ? ` · ${highRiskCount} high-risk`
+                          : ' · no high-risk'}
+                      </span>
+                    </div>
+                    <div className="sp-plan-fact">
+                      <span className="sp-plan-fact-label">
+                        Installation target
+                      </span>
+                      <span className="sp-plan-fact-value text-mono">
+                        {planData.installation_target || 'Unspecified'}
+                      </span>
+                    </div>
+                  </div>
+
                   {planData.explanation ? (
                     <p className="rec-card-explanation">
                       {planData.explanation}
@@ -487,10 +625,13 @@ export function SetupPlansPanel({
 
                   <div className="sp-card-footer">
                     <span className="text-caption text-muted">
-                      Target:{' '}
-                      <code className="sp-inline-code">
-                        {planData.installation_target || 'Unspecified'}
-                      </code>
+                      {plan.status === 'approved'
+                        ? 'Approved for Local Agent — execute from the Execution Monitor.'
+                        : plan.status === 'needs_information'
+                          ? 'Resolve missing information before approval.'
+                          : plan.status === 'rejected'
+                            ? 'Rejected — edit or regenerate to resubmit for review.'
+                            : 'Review configuration and permissions before approval.'}
                     </span>
 
                     <div className="action-row">
@@ -519,7 +660,7 @@ export function SetupPlansPanel({
                           cannotApprove
                             ? 'Resolve missing information before approving this plan.'
                             : plan.status === 'approved'
-                              ? 'Already approved for Phase 7.'
+                              ? 'Already approved for Local Agent execution.'
                               : APPROVAL_DISCLAIMER_TEXT
                         }
                         onClick={() =>

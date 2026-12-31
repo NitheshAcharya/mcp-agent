@@ -1,9 +1,26 @@
-import type { McpServer } from '../../types';
-import { Badge, Button, InfoIcon, Modal, Toggle } from '../ui';
+import type { McpServer, RecommendationItem } from '../../types';
 import {
+  AlertTriangleIcon,
+  Badge,
+  Button,
+  CheckIcon,
+  ExternalLinkIcon,
+  InfoIcon,
+  Modal,
+  PlusIcon,
+  ShieldIcon,
+  SparklesIcon,
+  Toggle,
+} from '../ui';
+import { ServerGlyph } from './ServerGlyph';
+import {
+  clampMatchScore,
+  formatMatchScore,
   getCategoryTone,
   getConfigurationStatusMeta,
   getInstallationStatusMeta,
+  getRecommendationCompatibilityMeta,
+  getRegistrySourceLabel,
   getVerifiedStatusMeta,
 } from './statusMeta';
 
@@ -13,8 +30,11 @@ export interface McpServerDetailModalProps {
   hasActiveProject: boolean;
   activeProjectName?: string;
   isBusy?: boolean;
+  recommendation?: RecommendationItem | null;
+  inSetupPlan?: boolean;
   onClose: () => void;
   onToggleEnabled: (server: McpServer, nextEnabled: boolean) => void;
+  onToggleSetupPlan?: (server: McpServer) => void;
 }
 
 export function McpServerDetailModal({
@@ -23,8 +43,11 @@ export function McpServerDetailModal({
   hasActiveProject,
   activeProjectName,
   isBusy = false,
+  recommendation = null,
+  inSetupPlan = false,
   onClose,
   onToggleEnabled,
+  onToggleSetupPlan,
 }: McpServerDetailModalProps) {
   if (!server) {
     return null;
@@ -35,6 +58,11 @@ export function McpServerDetailModal({
   const configMeta = getConfigurationStatusMeta(server.configurationStatus);
   const installMeta = getInstallationStatusMeta(server.installationStatus);
   const permissionEntries = Object.entries(server.permissions ?? {});
+  const compatibility = getRecommendationCompatibilityMeta(recommendation);
+  const score = clampMatchScore(recommendation?.score);
+  const matchedCapabilities = recommendation?.matched_capabilities ?? [];
+  const missingCapabilities = recommendation?.missing_capabilities ?? [];
+  const registryLabel = getRegistrySourceLabel(server.registrySource);
 
   return (
     <Modal
@@ -44,23 +72,161 @@ export function McpServerDetailModal({
       subtitle={`${server.packageName} · ${server.runtime}`}
       size="lg"
       footer={
-        <Button variant="secondary" onClick={onClose}>
-          Close
-        </Button>
+        <>
+          {onToggleSetupPlan ? (
+            <Button
+              variant={inSetupPlan ? 'secondary' : 'primary'}
+              disabled={!hasActiveProject}
+              title={
+                hasActiveProject
+                  ? 'Toggle this server in the setup plan draft'
+                  : 'Select or create an active project first'
+              }
+              onClick={() => onToggleSetupPlan(server)}
+            >
+              {inSetupPlan ? (
+                <>
+                  <CheckIcon size={16} />
+                  Added to plan
+                </>
+              ) : (
+                <>
+                  <PlusIcon size={16} />
+                  Add to setup plan
+                </>
+              )}
+            </Button>
+          ) : null}
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+        </>
       }
     >
-      <div className="badge-row">
-        <Badge tone={categoryTone}>{server.category}</Badge>
-        <Badge tone={verifiedMeta.tone}>{verifiedMeta.label}</Badge>
-        {hasActiveProject ? (
-          <Badge tone={server.enabled ? 'success' : 'neutral'}>
-            {server.enabled ? 'Enabled in Project' : 'Not Enabled'}
-          </Badge>
-        ) : null}
-        {server.configurationStatus ? (
-          <Badge tone={configMeta.tone}>{configMeta.label}</Badge>
-        ) : null}
+      <div className="mcp-detail-hero">
+        <ServerGlyph
+          name={server.name}
+          category={server.category}
+          size="lg"
+        />
+        <div className="mcp-detail-hero-badges">
+          <Badge tone={categoryTone}>{server.category}</Badge>
+          <Badge tone={verifiedMeta.tone}>{verifiedMeta.label}</Badge>
+          {server.version ? (
+            <span className="mcp-meta-chip">v{server.version}</span>
+          ) : null}
+          <span className="mcp-meta-chip">{registryLabel}</span>
+          {hasActiveProject ? (
+            <Badge tone={server.enabled ? 'success' : 'neutral'}>
+              {server.enabled ? 'Enabled in Project' : 'Not Enabled'}
+            </Badge>
+          ) : null}
+          {server.configurationStatus ? (
+            <Badge tone={configMeta.tone}>{configMeta.label}</Badge>
+          ) : null}
+        </div>
       </div>
+
+      {recommendation ? (
+        <section
+          className={`mcp-detail-section mcp-detail-compat mcp-compat-${compatibility.variant}`}
+          aria-label="Project compatibility"
+        >
+          <div className="mcp-detail-compat-head">
+            <h3 className="mcp-detail-heading">
+              {compatibility.variant === 'full' ? (
+                <ShieldIcon size={14} />
+              ) : (
+                <SparklesIcon size={14} />
+              )}
+              Project Match
+            </h3>
+            <div className="mcp-detail-compat-score">
+              <Badge tone={compatibility.tone}>{compatibility.label}</Badge>
+              <span className="mcp-compat-score">
+                {formatMatchScore(score)}
+                <span className="mcp-compat-score-max">/100</span>
+              </span>
+            </div>
+          </div>
+          <div
+            className="mcp-compat-track"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(score)}
+            aria-label={`Compatibility score for ${server.name}`}
+          >
+            <span
+              className="mcp-compat-fill"
+              style={{ width: `${score}%` }}
+            />
+          </div>
+          <p className="mcp-compat-explanation">
+            <span className="mcp-compat-why">Why recommended:</span>{' '}
+            {recommendation.explanation ||
+              'Matched against your saved project requirements.'}
+          </p>
+          {matchedCapabilities.length > 0 || missingCapabilities.length > 0 ? (
+            <div className="mcp-detail-compat-grid">
+              <div className="mcp-compat-signals">
+                <span className="mcp-compat-signals-label">
+                  Matched capabilities
+                </span>
+                {matchedCapabilities.length > 0 ? (
+                  <div className="mcp-compat-signal-list">
+                    {matchedCapabilities.map((capability) => (
+                      <span
+                        key={capability}
+                        className="mcp-compat-signal is-matched"
+                      >
+                        <CheckIcon size={11} />
+                        {capability}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-caption text-muted">
+                    None recorded in this recommendation.
+                  </span>
+                )}
+              </div>
+              <div className="mcp-compat-signals">
+                <span className="mcp-compat-signals-label">
+                  Missing capabilities
+                </span>
+                {missingCapabilities.length > 0 ? (
+                  <div className="mcp-compat-signal-list">
+                    {missingCapabilities.map((capability) => (
+                      <span
+                        key={capability}
+                        className="mcp-compat-signal is-missing"
+                      >
+                        <AlertTriangleIcon size={11} />
+                        {capability}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-caption text-muted">
+                    No capability gaps recorded.
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : hasActiveProject ? (
+        <div className="mcp-detail-unscored">
+          <SparklesIcon size={15} />
+          <span>
+            Not scored for{' '}
+            <strong>{activeProjectName || 'the active project'}</strong> yet.
+            Run MCP discovery in Project Workspace to generate compatibility
+            scoring.
+          </span>
+        </div>
+      ) : null}
 
       <div className="callout callout-info">
         <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
@@ -95,16 +261,29 @@ export function McpServerDetailModal({
           <span className="mcp-meta-label">Verification Status</span>
           <span className="mcp-meta-value">{verifiedMeta.label}</span>
         </div>
-        {server.sourceUrl ? (
+        {server.version ? (
           <div className="mcp-meta-cell">
+            <span className="mcp-meta-label">Version</span>
+            <span className="mcp-meta-value text-mono">{server.version}</span>
+          </div>
+        ) : null}
+        {server.registrySource ? (
+          <div className="mcp-meta-cell">
+            <span className="mcp-meta-label">Registry Source</span>
+            <span className="mcp-meta-value">{registryLabel}</span>
+          </div>
+        ) : null}
+        {server.sourceUrl ? (
+          <div className="mcp-meta-cell mcp-meta-cell-wide">
             <span className="mcp-meta-label">Source URL</span>
             <a
-              className="mcp-meta-value"
+              className="mcp-meta-value mcp-meta-link"
               href={server.sourceUrl}
               target="_blank"
               rel="noreferrer"
             >
-              {server.sourceUrl}
+              <span>{server.sourceUrl}</span>
+              <ExternalLinkIcon size={13} />
             </a>
           </div>
         ) : null}
@@ -163,15 +342,17 @@ export function McpServerDetailModal({
         )}
       </div>
 
-      <div className="settings-divider-row">
+      <div className="settings-divider-row mcp-detail-toggle-row">
         <Toggle
           checked={server.enabled}
           disabled={!hasActiveProject || isBusy}
           onChange={(nextChecked) => onToggleEnabled(server, nextChecked)}
           label={
-            hasActiveProject
-              ? `Enable for ${activeProjectName || 'Active Project'}`
-              : 'Select an active project to enable'
+            isBusy
+              ? 'Saving…'
+              : hasActiveProject
+                ? `Enable for ${activeProjectName || 'Active Project'}`
+                : 'Select an active project to enable'
           }
           description={
             hasActiveProject

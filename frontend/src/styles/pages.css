@@ -1,5 +1,11 @@
-/* Shared Page Layout & Utility Primitives (used across all 5 pages) */
+/* ==========================================================================
+   Shared Page Primitives — layout, headers, grids, cards, callouts, filters,
+   KPI tiles, text utilities & reveal motion used across every route.
+   ========================================================================== */
 
+/* --------------------------------------------------------------------------
+   Page stack & header
+   -------------------------------------------------------------------------- */
 .page-stack {
   display: flex;
   flex-direction: column;
@@ -8,78 +14,120 @@
   min-width: 0;
 }
 
+.page-stack > * {
+  min-width: 0;
+}
+
 .page-header {
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-4);
   flex-wrap: wrap;
+  padding-bottom: 2px;
 }
 
 .page-header-copy {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+  flex: 1 1 420px;
+  max-width: 860px;
   min-width: 0;
 }
 
+.page-eyebrow,
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  font-size: var(--text-badge);
+  font-weight: 700;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-eyebrow);
+  color: var(--accent-text);
+}
+
 .page-title {
+  margin: 0;
   font-size: var(--text-page-title);
-  font-weight: 600;
-  line-height: 1.25;
+  font-weight: 800;
+  line-height: 1.18;
+  letter-spacing: -0.032em;
   color: var(--text-primary);
+  text-wrap: balance;
 }
 
 .page-subtitle {
+  max-width: 76ch;
   font-size: var(--text-body);
+  line-height: 1.65;
   color: var(--text-secondary);
 }
 
 .page-header-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
   flex-wrap: wrap;
+  margin-left: auto;
 }
 
-/* Responsive Grids */
-.page-grid-2 {
+/* --------------------------------------------------------------------------
+   Responsive grids
+   -------------------------------------------------------------------------- */
+.page-grid-2,
+.page-grid-3,
+.page-grid-4 {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
+  min-width: 0;
+}
+
+.page-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .page-grid-3 {
-  display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-4);
 }
 
 .page-grid-4 {
-  display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-4);
 }
 
 .page-split-main {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   gap: var(--space-4);
   align-items: start;
+  min-width: 0;
 }
 
-/* Section Card & Content Rows */
+.page-split-main > * {
+  min-width: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Section cards & content rows
+   -------------------------------------------------------------------------- */
 .section-card {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  min-width: 0;
 }
 
 .card-title {
+  margin: 0;
   font-size: var(--text-card-title);
-  font-weight: 600;
-  color: var(--text-primary);
+  font-weight: 700;
   line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
 }
 
 .meta-row {
@@ -88,6 +136,7 @@
   gap: var(--space-3);
   flex-wrap: wrap;
   font-size: var(--text-caption);
+  line-height: 1.5;
   color: var(--text-muted);
 }
 
@@ -113,42 +162,124 @@
   flex-wrap: wrap;
 }
 
-/* KPI Summary Cards */
+/* --------------------------------------------------------------------------
+   KPI summary cards
+   -------------------------------------------------------------------------- */
 .kpi-card {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-base),
+    transform var(--transition-base);
+}
+
+.kpi-card::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 4%,
+    var(--accent-primary) 42%,
+    var(--accent-violet) 58%,
+    transparent 96%
+  );
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.kpi-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-1px);
+}
+
+.kpi-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .kpi-label {
-  font-size: var(--text-caption);
-  font-weight: 500;
+  font-size: var(--text-badge);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: var(--tracking-eyebrow);
+  text-transform: uppercase;
   color: var(--text-muted);
 }
 
 .kpi-value {
-  font-size: 1.375rem;
-  font-weight: 600;
+  font-size: 1.5rem;
+  font-weight: 800;
   line-height: 1.25;
+  letter-spacing: -0.03em;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 .kpi-meta {
   font-size: var(--text-caption);
+  line-height: 1.5;
   color: var(--text-secondary);
 }
 
-/* Callout Boxes */
+.kpi-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-border);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+/* --------------------------------------------------------------------------
+   Callouts
+   -------------------------------------------------------------------------- */
 .callout {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--card-pad-sm) var(--card-pad-md);
-  border-radius: var(--radius-md);
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
   border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
   background-color: var(--bg-subtle);
-  font-size: var(--text-caption);
   color: var(--text-secondary);
+  font-size: var(--text-caption);
+  line-height: 1.55;
+}
+
+.callout > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: currentColor;
+}
+
+.callout > span,
+.callout > div {
+  min-width: 0;
+}
+
+.callout strong {
+  color: inherit;
+  font-weight: 700;
+}
+
+.callout code {
+  font-size: 0.95em;
+  color: inherit;
 }
 
 .callout-info {
@@ -157,17 +288,41 @@
   color: var(--status-info-text);
 }
 
+.callout-success {
+  background-color: var(--status-success-bg);
+  border-color: var(--status-success-border);
+  color: var(--status-success-text);
+}
+
+.callout-warning,
 .callout-demo {
   background-color: var(--status-warning-bg);
   border-color: var(--status-warning-border);
   color: var(--status-warning-text);
 }
 
-/* Future Phase Placeholder Panels */
+.callout-danger,
+.callout-error {
+  background-color: var(--status-danger-bg);
+  border-color: var(--status-danger-border);
+  color: var(--status-danger-text);
+}
+
+.callout-neutral {
+  background-color: var(--status-neutral-bg);
+  border-color: var(--status-neutral-border);
+  color: var(--status-neutral-text);
+}
+
+/* --------------------------------------------------------------------------
+   Future / placeholder panels
+   -------------------------------------------------------------------------- */
 .future-panel {
   border-style: dashed;
   border-color: var(--border-strong);
   background-color: var(--bg-subtle);
+  background-image: none;
+  box-shadow: var(--shadow-xs);
 }
 
 .future-slot-grid {
@@ -179,25 +334,29 @@
 .future-slot {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--card-pad-sm);
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px dashed var(--border-default);
   border-radius: var(--radius-md);
-  border: 1px dashed var(--border-strong);
   background-color: var(--bg-surface);
 }
 
 .future-slot-title {
   font-size: var(--text-caption);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-primary);
 }
 
 .future-slot-copy {
   font-size: var(--text-caption);
+  line-height: 1.5;
   color: var(--text-muted);
 }
 
-/* Filter Bars & Pills */
+/* --------------------------------------------------------------------------
+   Filter bars & pills
+   -------------------------------------------------------------------------- */
 .filter-bar {
   display: flex;
   align-items: center;
@@ -209,7 +368,7 @@
 .filter-pills {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 6px;
   flex-wrap: wrap;
 }
 
@@ -217,69 +376,213 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: var(--radius-full);
+  height: 34px;
+  padding: 0 13px;
   border: 1px solid var(--border-default);
-  background-color: var(--bg-surface);
+  border-radius: var(--radius-full);
+  background-color: var(--bg-elevated);
   color: var(--text-secondary);
+  font-family: var(--font-sans);
   font-size: var(--text-caption);
-  font-weight: 500;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color var(--transition-fast),
     border-color var(--transition-fast),
-    color var(--transition-fast);
+    color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast);
 }
 
-.filter-pill:hover {
+.filter-pill:hover:not(:disabled) {
   background-color: var(--bg-subtle);
-  border-color: var(--border-strong);
+  border-color: var(--border-hover);
   color: var(--text-primary);
+  transform: translateY(-1px);
+}
+
+.filter-pill:active:not(:disabled) {
+  transform: translateY(0);
 }
 
 .filter-pill.is-active {
   background-color: var(--accent-soft);
-  border-color: var(--accent-border);
+  background-image: linear-gradient(135deg, var(--accent-soft) 0%, var(--accent-violet-soft) 100%);
+  border-color: var(--border-accent);
   color: var(--accent-text);
-  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 var(--highlight-inset),
+    0 6px 18px -12px rgba(91, 140, 255, 0.7);
 }
 
-/* List Stack & Divider */
+.filter-pill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.filter-pill-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: var(--radius-full);
+  background-color: var(--bg-muted);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.filter-pill.is-active .filter-pill-count {
+  background-color: var(--bg-surface);
+  color: var(--accent-text);
+}
+
+/* --------------------------------------------------------------------------
+   Lists, dividers & text utilities
+   -------------------------------------------------------------------------- */
 .item-list {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  min-width: 0;
 }
 
 .divider {
   width: 100%;
   height: 1px;
-  background-color: var(--border-default);
-  border: 0;
   margin: 0;
+  border: 0;
+  background-color: var(--border-default);
 }
 
-.text-muted {
-  color: var(--text-muted);
+.text-primary {
+  color: var(--text-primary);
 }
 
 .text-secondary {
   color: var(--text-secondary);
 }
 
+.text-muted {
+  color: var(--text-muted);
+}
+
+.text-accent {
+  color: var(--accent-text);
+}
+
+.text-violet {
+  color: var(--accent-violet);
+}
+
+.text-success {
+  color: var(--status-success-text);
+}
+
+.text-warning {
+  color: var(--status-warning-text);
+}
+
+.text-danger {
+  color: var(--status-danger-text);
+}
+
 .text-caption {
   font-size: var(--text-caption);
 }
 
-/* Responsive Collapsing for Tablet (<= 1023px) & Narrow Screens */
+.text-eyebrow {
+  font-size: var(--text-badge);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: var(--tracking-eyebrow);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.text-mono {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
+
+.text-semibold {
+  font-weight: 600;
+}
+
+.text-bold {
+  font-weight: 700;
+}
+
+.text-nowrap {
+  white-space: nowrap;
+}
+
+.text-uppercase {
+  text-transform: uppercase;
+}
+
+.text-truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.text-center {
+  text-align: center;
+}
+
+.text-right {
+  text-align: right;
+}
+
+.text-break {
+  overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------------------------------
+   Subtle dot-grid & decorative utilities
+   -------------------------------------------------------------------------- */
+.dot-grid {
+  background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
+  background-size: 22px 22px;
+  background-position: -1px -1px;
+}
+
+/* --------------------------------------------------------------------------
+   Global page reveal animation
+   `backwards` (not `both`) ensures no lingering transform creates a containing
+   block for fixed-position modals after the animation finishes.
+   -------------------------------------------------------------------------- */
+@keyframes page-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.app-main > * {
+  animation: page-reveal 420ms var(--ease-out) backwards;
+}
+
+/* --------------------------------------------------------------------------
+   Responsive collapse
+   -------------------------------------------------------------------------- */
 @media (max-width: 1023px) {
   .page-grid-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .page-grid-3,
-  .page-grid-2,
   .page-split-main,
   .future-slot-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -287,7 +590,33 @@
 }
 
 @media (max-width: 639px) {
+  .page-header {
+    align-items: flex-start;
+    gap: var(--space-3);
+  }
+
+  .page-header-copy {
+    flex-basis: 100%;
+  }
+
+  .page-header-actions {
+    width: 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+
+  .page-title {
+    font-size: 1.5rem;
+    letter-spacing: -0.026em;
+  }
+
+  .page-grid-2,
+  .page-grid-3,
   .page-grid-4 {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .split-row {
+    align-items: flex-start;
   }
 }

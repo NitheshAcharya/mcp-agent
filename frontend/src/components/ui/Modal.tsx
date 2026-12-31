@@ -1,4 +1,4 @@
-import { useEffect, useId, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { CloseIcon } from './Icons';
 
 export interface ModalProps {
@@ -11,6 +11,25 @@ export interface ModalProps {
   size?: 'md' | 'lg';
 }
 
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'area[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  'iframe',
+  '[contenteditable="true"]',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (element) =>
+      element.tabIndex !== -1 && element.getAttribute('aria-hidden') !== 'true',
+  );
+}
+
 export function Modal({
   open,
   onClose,
@@ -21,21 +40,98 @@ export function Modal({
   size = 'md',
 }: ModalProps) {
   const titleId = useId();
+  const modalRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
 
   useEffect(() => {
-    if (!open) return;
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+
+    const modalNode = modalRef.current;
+    const previousActiveElement =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const previousBodyOverflow =
+      typeof document !== 'undefined' ? document.body.style.overflow : '';
+
+    if (typeof document !== 'undefined') {
+      document.body.style.overflow = 'hidden';
+    }
+
+    if (modalNode) {
+      const activeElement = document.activeElement;
+      const focusIsAlreadyInside =
+        activeElement instanceof HTMLElement &&
+        modalNode.contains(activeElement) &&
+        activeElement !== modalNode;
+
+      if (!focusIsAlreadyInside) {
+        const preferredTarget =
+          modalNode.querySelector<HTMLElement>('[data-autofocus], [autofocus]') ??
+          modalNode.querySelector<HTMLElement>(
+            '.ui-modal-body input:not([disabled]), .ui-modal-body select:not([disabled]), .ui-modal-body textarea:not([disabled]), .ui-modal-body button:not([disabled]), .ui-modal-body a[href]',
+          ) ??
+          modalNode;
+
+        preferredTarget.focus({ preventScroll: true });
+      }
+    }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onClose();
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+
+      if (event.key !== 'Tab' || !modalNode) return;
+
+      const focusableElements = getFocusableElements(modalNode);
+      if (focusableElements.length === 0) {
+        event.preventDefault();
+        modalNode.focus({ preventScroll: true });
+        return;
+      }
+
+      const firstElement = focusableElements[0];
+      const lastElement = focusableElements[focusableElements.length - 1];
+      const activeElement = document.activeElement;
+
+      if (!modalNode.contains(activeElement)) {
+        event.preventDefault();
+        firstElement.focus();
+        return;
+      }
+
+      if (event.shiftKey) {
+        if (activeElement === firstElement || activeElement === modalNode) {
+          event.preventDefault();
+          lastElement.focus();
+        }
+      } else if (activeElement === lastElement) {
+        event.preventDefault();
+        firstElement.focus();
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown);
+
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousBodyOverflow;
+      if (
+        previousActiveElement &&
+        document.contains(previousActiveElement) &&
+        typeof previousActiveElement.focus === 'function'
+      ) {
+        previousActiveElement.focus({ preventScroll: true });
+      }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) {
     return null;
@@ -51,9 +147,11 @@ export function Modal({
       }}
     >
       <div
+        ref={modalRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        tabIndex={-1}
         className={`ui-modal ui-modal-${size}`}
       >
         <div className="ui-modal-header">

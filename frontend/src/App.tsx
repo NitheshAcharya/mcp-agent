@@ -14,7 +14,13 @@ function ActivePageView(): ReactElement {
     case 'dashboard':
       return <DashboardPage />;
     case 'workspace':
-      return <ProjectWorkspacePage />;
+      return <ProjectWorkspacePage view="workspace" />;
+    case 'setup-plans':
+      return <ProjectWorkspacePage view="setup-plans" />;
+    case 'execution':
+      return <ProjectWorkspacePage view="execution" />;
+    case 'orchestration':
+      return <ProjectWorkspacePage view="orchestration" />;
     case 'discover':
       return <McpDiscoverPage />;
     case 'integrations':

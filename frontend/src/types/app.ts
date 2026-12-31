@@ -1,8 +1,14 @@
 import type { ConfigurationStatus, ProjectStatusApi, ProjectType } from './api';
 
+export type WorkspaceView =
+  | 'workspace'
+  | 'setup-plans'
+  | 'execution'
+  | 'orchestration';
+
 export type AppRoute =
   | 'dashboard'
-  | 'workspace'
+  | WorkspaceView
   | 'discover'
   | 'integrations'
   | 'settings';

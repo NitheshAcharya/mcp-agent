@@ -18,6 +18,7 @@ htmlcov/
 
 # Node / Frontend
 node_modules/
+.vercel/
 frontend/dist/
 frontend/dist-ssr/
 frontend/coverage/

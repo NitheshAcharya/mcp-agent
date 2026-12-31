@@ -162,7 +162,7 @@ export function ExecutionConfirmModal({
       <div className="exec-confirm-body">
         {error ? (
           <div className="callout ai-callout-danger" role="alert">
-            <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <InfoIcon size={16} className="ws-callout-icon" />
             <div className="ai-callout-content">
               <strong>Could Not Create Execution Job</strong>
               <span>{error}</span>
@@ -172,7 +172,7 @@ export function ExecutionConfirmModal({
 
         {!hasConnectedAgent ? (
           <div className="callout ai-callout-warning" role="status">
-            <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <InfoIcon size={16} className="ws-callout-icon" />
             <span>
               <strong>No Local Agent Connected:</strong> This job will be saved
               in <code className="sp-inline-code">queued</code> status and wait
@@ -329,7 +329,7 @@ export function ExecutionConfirmModal({
             aria-label="Required secret environment variables"
           >
             <div className="callout callout-info" role="note">
-              <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <InfoIcon size={16} className="ws-callout-icon" />
               <div className="ai-callout-content">
                 <strong>
                   Required Secret Environment Variable Names (Never Entered in

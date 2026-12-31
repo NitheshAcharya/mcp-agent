@@ -216,9 +216,9 @@ export function RecommendationDetailModal({
       </div>
 
       <div className="callout callout-info">
-        <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+        <InfoIcon size={16} className="ws-callout-icon" />
         <span>
-          <strong>Read-Only Review:</strong> Phase 5 provides transparent MCP
+          <strong>Read-Only Review:</strong> Discovery provides transparent MCP
           discovery and ranking only. No packages are installed, no credentials
           are collected, and no local MCP client configurations are modified.
         </span>

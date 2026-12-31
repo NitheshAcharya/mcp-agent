@@ -365,7 +365,7 @@ export function RecommendationsPanel({
           ].join(' ')}
           role="status"
         >
-          <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+          <InfoIcon size={16} className="ws-callout-icon" />
           <div className="ai-callout-content">
             <div className="badge-row">
               <strong>Discovery Source:</strong>
@@ -465,14 +465,14 @@ export function RecommendationsPanel({
           {/* Uncovered Capabilities Notice */}
           {uncoveredCapabilities.length > 0 ? (
             <div className="callout ai-callout-warning" role="status">
-              <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <InfoIcon size={16} className="ws-callout-icon" />
               <div className="ai-callout-content">
                 <strong>Uncovered Capabilities</strong>
                 <span>
                   No matching MCP server currently covers the following required
                   capabilities:
                 </span>
-                <div className="badge-row" style={{ marginTop: 4 }}>
+                <div className="badge-row rec-callout-badges">
                   {uncoveredCapabilities.map((cap) => (
                     <Badge key={cap} tone="warning">
                       {formatDiscoveryLabel(cap)}
@@ -496,7 +496,7 @@ export function RecommendationsPanel({
                   <strong>Selected for Setup Planning:</strong>{' '}
                   {selectedServerIds.length} MCP server
                   {selectedServerIds.length === 1 ? '' : 's'} ready to generate
-                  reviewable Phase 6 setup plan
+                  reviewable setup plan
                   {selectedServerIds.length === 1 ? '' : 's'}.
                 </span>
               </div>

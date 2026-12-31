@@ -27,7 +27,7 @@ export function FutureCapabilityPanel({
       <SectionHeader
         title={title}
         description={description}
-        badge={<Badge tone="warning">Future Phase — Not Active</Badge>}
+        badge={<Badge tone="warning">Planned Capability — Not Active</Badge>}
         actions={actions}
       />
 

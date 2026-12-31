@@ -90,4 +90,5 @@ export type {
   Project,
   ProjectStatus,
   VerifiedStatus,
+  WorkspaceView,
 } from './app';

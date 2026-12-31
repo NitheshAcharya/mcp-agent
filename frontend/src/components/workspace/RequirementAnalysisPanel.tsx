@@ -559,7 +559,7 @@ export function RequirementAnalysisPanel({
     : null;
 
   return (
-    <Card className="section-card ai-analysis-card">
+    <Card className="section-card ai-analysis-card ws-premium-card">
       <SectionHeader
         title="AI Requirement Analysis"
         description="Run live requirement extraction through a configured local Ollama or cloud OpenAI backend provider and inspect persisted results."

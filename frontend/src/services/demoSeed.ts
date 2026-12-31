@@ -68,7 +68,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   aiProvider: 'hybrid',
   localModel: 'qwen2.5-coder-7b',
   cloudModel: 'claude-3.7-sonnet',
-  appearance: 'light',
+  appearance: 'dark',
   compactDensity: false,
   confirmBeforeDisableIntegration: false,
   showDemoBanners: true,

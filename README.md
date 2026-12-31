@@ -335,3 +335,4 @@ uv pip install -e ".[dev]"
 - [Architecture Overview](docs/architecture/overview.md) — System diagram, 3-app boundaries, Phase 1–7 flow, and security model.
 - [API Reference](docs/api/endpoints.md) — `/api/v1` REST endpoints and `WS /api/v1/agents/ws` protocol messages.
 - [Getting Started](docs/guides/getting-started.md) — Environment variables, migrations `0001`–`0005`, 3-terminal startup, tests, and troubleshooting.
+- [Vercel Deployment](docs/guides/vercel-deployment.md) — Deploy the Vite frontend to Vercel, configure `VITE_API_BASE_URL` and backend CORS, and understand backend/Local Agent hosting boundaries.

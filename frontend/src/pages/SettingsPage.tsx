@@ -1,15 +1,28 @@
 import { useMemo, useState, type ReactElement } from 'react';
-import '../components/mcp/mcp.css';
+import './settings.css';
 import {
+  ActivityIcon,
+  ArrowRightIcon,
   Badge,
   Button,
   Card,
   CheckIcon,
+  CpuIcon,
+  DashboardIcon,
   InfoIcon,
+  IntegrationsIcon,
+  KeyIcon,
+  LayersIcon,
+  LinkIcon,
   Modal,
   SectionHeader,
   Select,
+  ServerIcon,
+  SettingsIcon,
+  ShieldIcon,
+  SparklesIcon,
   Toggle,
+  TrashIcon,
   type BadgeTone,
 } from '../components/ui';
 import { useAppState } from '../hooks';
@@ -67,6 +80,7 @@ export function SettingsPage(): ReactElement {
     refreshAll,
     projects,
     activityLog,
+    navigate,
   } = useAppState();
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(
@@ -105,6 +119,36 @@ export function SettingsPage(): ReactElement {
     }
   }
 
+  let apiSnapshotLabel = 'Checking…';
+  let apiSnapshotTone: BadgeTone = 'neutral';
+  if (!isLoading) {
+    if (apiReachable) {
+      apiSnapshotLabel = 'Reachable';
+      apiSnapshotTone = 'success';
+    } else {
+      apiSnapshotLabel = 'Unreachable';
+      apiSnapshotTone = 'danger';
+    }
+  }
+
+  let databaseSnapshotLabel = 'Checking…';
+  let databaseSnapshotTone: BadgeTone = 'neutral';
+  if (!isLoading) {
+    if (!apiReachable) {
+      databaseSnapshotLabel = 'Unknown';
+      databaseSnapshotTone = 'neutral';
+    } else if (backendHealth?.database.status === 'connected') {
+      databaseSnapshotLabel = 'Connected';
+      databaseSnapshotTone = 'success';
+    } else if (backendHealth?.database.status === 'not_configured') {
+      databaseSnapshotLabel = 'Not configured';
+      databaseSnapshotTone = 'warning';
+    } else {
+      databaseSnapshotLabel = 'Unavailable';
+      databaseSnapshotTone = 'danger';
+    }
+  }
+
   const handleConfirmReset = () => {
     resetLocalPreferences();
     setConfirmResetOpen(false);
@@ -114,223 +158,499 @@ export function SettingsPage(): ReactElement {
   };
 
   return (
-    <div className="page-stack">
-      <div className="page-header">
-        <div className="page-header-copy">
-          <div className="badge-row">
-            <h2 className="page-title">Settings</h2>
+    <div className="page-stack settings-page">
+      <header className="settings-hero">
+        <div className="settings-hero-copy">
+          <div className="settings-hero-eyebrow">
             <Badge tone="neutral">Local Preferences</Badge>
+            <span className="settings-hero-kicker">Workspace Configuration</span>
           </div>
-          <p className="page-subtitle">
+          <h2 className="settings-title">Settings</h2>
+          <p className="settings-subtitle">
             Inspect live backend connectivity and configure local browser UI
             preferences.
           </p>
         </div>
-      </div>
-
-      {/* Live Backend & Database Status (read-only) */}
-      <Card className="section-card">
-        <SectionHeader
-          title="Backend & Database Status"
-          description="Read-only connectivity summary reported by GET /api/v1/health."
-          badge={<Badge tone={healthTone}>{healthLabel}</Badge>}
-          actions={
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={isRefreshing || isLoading}
-              onClick={() => void refreshAll()}
-            >
-              {isRefreshing ? 'Checking…' : 'Refresh Status'}
-            </Button>
-          }
-        />
-
-        <div className="mcp-meta-grid">
-          <div className="mcp-meta-cell">
-            <span className="mcp-meta-label">API Base URL</span>
-            <span className="mcp-meta-value text-mono">{API_BASE_URL}</span>
-          </div>
-          <div className="mcp-meta-cell">
-            <span className="mcp-meta-label">Service / Version</span>
-            <span className="mcp-meta-value">
-              {backendHealth
-                ? `${backendHealth.service} v${backendHealth.version} (${backendHealth.environment})`
-                : apiReachable
-                  ? 'Reachable'
-                  : 'Unreachable'}
-            </span>
-          </div>
-          <div className="mcp-meta-cell">
-            <span className="mcp-meta-label">Database Status</span>
-            <span className="mcp-meta-value">
-              {backendHealth
-                ? backendHealth.database.status
-                : isLoading
-                  ? 'checking'
-                  : 'unknown'}
-            </span>
-          </div>
-          <div className="mcp-meta-cell">
-            <span className="mcp-meta-label">Database Details</span>
-            <span className="mcp-meta-value">
-              {backendHealth?.database.message || error || 'Checking connectivity…'}
-            </span>
-          </div>
+        <div className="settings-hero-meta" aria-label="Preference storage">
+          <span className="settings-hero-meta-dot" aria-hidden="true" />
+          <span>Stored in this browser only</span>
         </div>
-      </Card>
+      </header>
 
-      <Card className="section-card">
-        <SectionHeader
-          title="AI Provider & Model Selection"
-          description="Select your preferred routing mode and default local/cloud model presets. Stored locally in your browser."
-          badge={<Badge tone="info">Local UI Preferences</Badge>}
-        />
+      <div className="settings-layout">
+        <div className="settings-main">
+          {/* Live Backend & Database Status (read-only) */}
+          <Card
+            className="section-card settings-card settings-card--health"
+            padding="lg"
+          >
+            <SectionHeader
+              title="Backend & Database Status"
+              description="Read-only connectivity summary reported by GET /api/v1/health."
+              badge={<Badge tone={healthTone}>{healthLabel}</Badge>}
+              actions={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={isRefreshing || isLoading}
+                  onClick={() => void refreshAll()}
+                >
+                  {isRefreshing ? 'Checking…' : 'Refresh Status'}
+                </Button>
+              }
+            />
 
-        <div
-          className="settings-provider-grid"
-          role="radiogroup"
-          aria-label="AI provider mode"
-        >
-          {AI_PROVIDER_OPTIONS.map((option) => {
-            const isSelected = settings.aiProvider === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={isSelected}
-                className={`settings-provider-card ${isSelected ? 'is-selected' : ''}`}
-                onClick={() => updateSettings({ aiProvider: option.value })}
-              >
-                <div className="settings-provider-title-row">
-                  <span className="settings-provider-title">{option.title}</span>
-                  {isSelected ? <Badge tone="info">Selected</Badge> : null}
-                </div>
-                <span className="settings-provider-desc">
-                  {option.description}
+            <div className="settings-meta-grid">
+              <div className="settings-meta-cell">
+                <span className="settings-meta-icon" aria-hidden="true">
+                  <LinkIcon size={15} />
                 </span>
-              </button>
-            );
-          })}
-        </div>
+                <div className="settings-meta-text">
+                  <span className="settings-meta-label">API Base URL</span>
+                  <span className="settings-meta-value settings-meta-value--mono">
+                    {API_BASE_URL}
+                  </span>
+                </div>
+              </div>
+              <div className="settings-meta-cell">
+                <span className="settings-meta-icon" aria-hidden="true">
+                  <ServerIcon size={15} />
+                </span>
+                <div className="settings-meta-text">
+                  <span className="settings-meta-label">Service / Version</span>
+                  <span className="settings-meta-value">
+                    {backendHealth
+                      ? `${backendHealth.service} v${backendHealth.version} (${backendHealth.environment})`
+                      : apiReachable
+                        ? 'Reachable'
+                        : 'Unreachable'}
+                  </span>
+                </div>
+              </div>
+              <div className="settings-meta-cell">
+                <span className="settings-meta-icon" aria-hidden="true">
+                  <ShieldIcon size={15} />
+                </span>
+                <div className="settings-meta-text">
+                  <span className="settings-meta-label">Database Status</span>
+                  <span className="settings-meta-value">
+                    {backendHealth
+                      ? backendHealth.database.status
+                      : isLoading
+                        ? 'checking'
+                        : 'unknown'}
+                  </span>
+                </div>
+              </div>
+              <div className="settings-meta-cell">
+                <span className="settings-meta-icon" aria-hidden="true">
+                  <InfoIcon size={15} />
+                </span>
+                <div className="settings-meta-text">
+                  <span className="settings-meta-label">Database Details</span>
+                  <span className="settings-meta-value settings-meta-value--muted">
+                    {backendHealth?.database.message ||
+                      error ||
+                      'Checking connectivity…'}
+                  </span>
+                </div>
+              </div>
+            </div>
 
-        <div className="page-grid-2">
-          <Select
-            label="Local Model"
-            value={settings.localModel}
-            hint={selectedLocalModelNote}
-            options={LOCAL_MODEL_OPTIONS.map((option) => ({
-              value: option.value,
-              label: option.label,
-            }))}
-            onChange={(event) =>
-              updateSettings({ localModel: event.target.value })
-            }
-          />
-
-          <Select
-            label="Cloud Model"
-            value={settings.cloudModel}
-            hint={selectedCloudModelNote}
-            options={CLOUD_MODEL_OPTIONS.map((option) => ({
-              value: option.value,
-              label: option.label,
-            }))}
-            onChange={(event) =>
-              updateSettings({ cloudModel: event.target.value })
-            }
-          />
-        </div>
-
-        <div className="callout callout-info" role="note">
-          <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-          <span>
-            <strong>No API Keys Stored in Browser:</strong> No real API keys,
-            tokens, or database credentials are requested, rendered, or stored in
-            this frontend. All secrets remain strictly on the backend environment.
-          </span>
-        </div>
-      </Card>
-
-      <Card className="section-card">
-        <SectionHeader
-          title="General Application Preferences"
-          description="Customize theme appearance, interface density, confirmation prompts, and status banner visibility."
-        />
-
-        <div className="page-grid-2">
-          <Select
-            label="Appearance"
-            value={settings.appearance}
-            hint="Applies Light, Dark, or System color theme immediately."
-            options={APPEARANCE_OPTIONS}
-            onChange={(event) =>
-              updateSettings({
-                appearance: event.target.value as AppearanceMode,
-              })
-            }
-          />
-        </div>
-
-        <div className="settings-toggle-stack settings-divider-row">
-          <Toggle
-            checked={settings.compactDensity}
-            onChange={(checked) => updateSettings({ compactDensity: checked })}
-            label="Compact Interface Density"
-            description="Reduces card, control, and stack spacing for higher information density."
-          />
-
-          <Toggle
-            checked={settings.confirmBeforeDisableIntegration}
-            onChange={(checked) =>
-              updateSettings({ confirmBeforeDisableIntegration: checked })
-            }
-            label="Confirm Before Disabling Integration"
-            description="Shows an in-app confirmation modal before disabling an active integration on the Integrations page."
-          />
-
-          <Toggle
-            checked={settings.showDemoBanners}
-            onChange={(checked) => updateSettings({ showDemoBanners: checked })}
-            label="Show Status Banner When Connected"
-            description="Displays the top green connection banner while connected to PostgreSQL. Error and setup banners are always shown."
-          />
-        </div>
-      </Card>
-
-      <Card className="section-card">
-        <SectionHeader
-          title="Reset Local UI Preferences"
-          description="Restore default theme, density, banner, and model preset selections stored in localStorage. Does not delete backend PostgreSQL records."
-        />
-
-        <div className="split-row">
-          <div className="action-row">
-            <Button
-              variant="danger"
-              onClick={() => {
-                setResetSuccessMessage(null);
-                setConfirmResetOpen(true);
-              }}
-            >
-              Reset Local UI Preferences
-            </Button>
-
-            {resetSuccessMessage ? (
-              <span className="settings-feedback-banner" role="status">
-                <CheckIcon size={14} />
-                {resetSuccessMessage}
-              </span>
+            {error ? (
+              <div className="settings-error-callout" role="alert">
+                <InfoIcon size={15} />
+                <span>{error}</span>
+              </div>
             ) : null}
-          </div>
+          </Card>
 
-          <span className="text-caption text-muted">
-            Backend records: {projects.length} projects · {activityLog.length}{' '}
-            activity events
-          </span>
+          <Card
+            className="section-card settings-card settings-card--provider"
+            padding="lg"
+          >
+            <SectionHeader
+              title="AI Provider & Model Selection"
+              description="Select your preferred routing mode and default local/cloud model presets. Stored locally in your browser."
+              badge={<Badge tone="info">Local UI Preferences</Badge>}
+            />
+
+            <div
+              className="settings-provider-grid"
+              role="radiogroup"
+              aria-label="AI provider mode"
+            >
+              {AI_PROVIDER_OPTIONS.map((option) => {
+                const isSelected = settings.aiProvider === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    className={`settings-provider-card ${isSelected ? 'is-selected' : ''}`}
+                    onClick={() => updateSettings({ aiProvider: option.value })}
+                  >
+                    <span className="settings-provider-top">
+                      <span
+                        className="settings-provider-icon"
+                        aria-hidden="true"
+                      >
+                        {option.value === 'local' ? (
+                          <CpuIcon size={17} />
+                        ) : option.value === 'cloud' ? (
+                          <SparklesIcon size={17} />
+                        ) : (
+                          <LayersIcon size={17} />
+                        )}
+                      </span>
+                      <span
+                        className="settings-provider-radio"
+                        aria-hidden="true"
+                      >
+                        <span className="settings-provider-radio-dot" />
+                      </span>
+                    </span>
+                    <span className="settings-provider-title-row">
+                      <span className="settings-provider-title">
+                        {option.title}
+                      </span>
+                      {isSelected ? <Badge tone="info">Selected</Badge> : null}
+                    </span>
+                    <span className="settings-provider-desc">
+                      {option.description}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="settings-model-grid">
+              <Select
+                label="Local Model"
+                value={settings.localModel}
+                hint={selectedLocalModelNote}
+                options={LOCAL_MODEL_OPTIONS.map((option) => ({
+                  value: option.value,
+                  label: option.label,
+                }))}
+                onChange={(event) =>
+                  updateSettings({ localModel: event.target.value })
+                }
+              />
+
+              <Select
+                label="Cloud Model"
+                value={settings.cloudModel}
+                hint={selectedCloudModelNote}
+                options={CLOUD_MODEL_OPTIONS.map((option) => ({
+                  value: option.value,
+                  label: option.label,
+                }))}
+                onChange={(event) =>
+                  updateSettings({ cloudModel: event.target.value })
+                }
+              />
+            </div>
+
+            <div className="settings-callout" role="note">
+              <span className="settings-callout-icon" aria-hidden="true">
+                <InfoIcon size={16} />
+              </span>
+              <span className="settings-callout-copy">
+                <strong className="settings-callout-title">
+                  No API Keys Stored in Browser:
+                </strong>{' '}
+                No real API keys, tokens, or database credentials are requested,
+                rendered, or stored in this frontend. All secrets remain strictly
+                on the backend environment.
+              </span>
+            </div>
+          </Card>
+
+          <Card
+            className="section-card settings-card settings-card--general"
+            padding="lg"
+          >
+            <SectionHeader
+              title="General Application Preferences"
+              description="Customize theme appearance, interface density, confirmation prompts, and status banner visibility."
+            />
+
+            <div className="settings-appearance-row">
+              <Select
+                label="Appearance"
+                value={settings.appearance}
+                hint="Applies Light, Dark, or System color theme immediately."
+                options={APPEARANCE_OPTIONS}
+                onChange={(event) =>
+                  updateSettings({
+                    appearance: event.target.value as AppearanceMode,
+                  })
+                }
+              />
+
+              <div className="settings-theme-previews" aria-hidden="true">
+                {APPEARANCE_OPTIONS.map((option) => {
+                  const isActive = settings.appearance === option.value;
+                  return (
+                    <div
+                      key={option.value}
+                      className={`settings-theme-preview ${isActive ? 'is-active' : ''}`}
+                    >
+                      <div
+                        className={`settings-theme-preview-window settings-theme-preview-window--${option.value}`}
+                      >
+                        <div className="settings-theme-preview-bar">
+                          <span />
+                          <span />
+                          <span />
+                        </div>
+                        <div className="settings-theme-preview-line settings-theme-preview-line--wide" />
+                        <div className="settings-theme-preview-line settings-theme-preview-line--mid" />
+                      </div>
+                      <span className="settings-theme-preview-label">
+                        {option.label}
+                        {isActive ? (
+                          <span className="settings-theme-preview-check">
+                            <CheckIcon size={12} />
+                          </span>
+                        ) : null}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="settings-toggle-stack">
+              <div className="settings-toggle-item">
+                <Toggle
+                  checked={settings.compactDensity}
+                  onChange={(checked) =>
+                    updateSettings({ compactDensity: checked })
+                  }
+                  label="Compact Interface Density"
+                  description="Reduces card, control, and stack spacing for higher information density."
+                />
+              </div>
+
+              <div className="settings-toggle-item">
+                <Toggle
+                  checked={settings.confirmBeforeDisableIntegration}
+                  onChange={(checked) =>
+                    updateSettings({
+                      confirmBeforeDisableIntegration: checked,
+                    })
+                  }
+                  label="Confirm Before Disabling Integration"
+                  description="Shows an in-app confirmation modal before disabling an active integration on the Integrations page."
+                />
+              </div>
+
+              <div className="settings-toggle-item">
+                <Toggle
+                  checked={settings.showDemoBanners}
+                  onChange={(checked) =>
+                    updateSettings({ showDemoBanners: checked })
+                  }
+                  label="Show Status Banner When Connected"
+                  description="Displays the top green connection banner while connected to PostgreSQL. Error and setup banners are always shown."
+                />
+              </div>
+            </div>
+          </Card>
+
+          <Card
+            className="section-card settings-card settings-card--danger"
+            padding="lg"
+          >
+            <SectionHeader
+              title="Reset Local UI Preferences"
+              description="Restore default theme, density, banner, and model preset selections stored in localStorage. Does not delete backend PostgreSQL records."
+            />
+
+            <div className="settings-reset-layout">
+              <div className="settings-reset-actions">
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    setResetSuccessMessage(null);
+                    setConfirmResetOpen(true);
+                  }}
+                >
+                  <TrashIcon size={15} />
+                  Reset Local UI Preferences
+                </Button>
+
+                {resetSuccessMessage ? (
+                  <span className="settings-feedback-banner" role="status">
+                    <CheckIcon size={14} />
+                    {resetSuccessMessage}
+                  </span>
+                ) : null}
+              </div>
+
+              <span className="settings-records-caption">
+                Backend records: {projects.length} projects ·{' '}
+                {activityLog.length} activity events
+              </span>
+            </div>
+          </Card>
         </div>
-      </Card>
+
+        <aside className="settings-aside" aria-label="Settings context">
+          <section className="settings-aside-card">
+            <div>
+              <h3 className="settings-aside-title">Connection snapshot</h3>
+              <p className="settings-aside-subtitle">
+                Live state reported by the FastAPI backend and local browser
+                storage.
+              </p>
+            </div>
+
+            <div className="settings-snapshot-list">
+              <div className="settings-snapshot-row">
+                <span className="settings-snapshot-label">
+                  <span className="settings-snapshot-icon" aria-hidden="true">
+                    <ActivityIcon size={14} />
+                  </span>
+                  API connectivity
+                </span>
+                <span className="settings-snapshot-value">
+                  <span
+                    className={`settings-status-dot settings-status-dot--${apiSnapshotTone}`}
+                    aria-hidden="true"
+                  />
+                  {apiSnapshotLabel}
+                </span>
+              </div>
+              <div className="settings-snapshot-row">
+                <span className="settings-snapshot-label">
+                  <span className="settings-snapshot-icon" aria-hidden="true">
+                    <CheckIcon size={14} />
+                  </span>
+                  Database
+                </span>
+                <span className="settings-snapshot-value">
+                  <span
+                    className={`settings-status-dot settings-status-dot--${databaseSnapshotTone}`}
+                    aria-hidden="true"
+                  />
+                  {databaseSnapshotLabel}
+                </span>
+              </div>
+              <div className="settings-snapshot-row">
+                <span className="settings-snapshot-label">
+                  <span className="settings-snapshot-icon" aria-hidden="true">
+                    <SettingsIcon size={14} />
+                  </span>
+                  Local preferences
+                </span>
+                <span className="settings-snapshot-value">
+                  <span
+                    className="settings-status-dot settings-status-dot--success"
+                    aria-hidden="true"
+                  />
+                  Saved locally
+                </span>
+              </div>
+            </div>
+
+            <div className="settings-snapshot-counts">
+              <div className="settings-snapshot-count">
+                <span className="settings-snapshot-count-value">
+                  {projects.length}
+                </span>
+                <span className="settings-snapshot-count-label">Projects</span>
+              </div>
+              <div className="settings-snapshot-count">
+                <span className="settings-snapshot-count-value">
+                  {activityLog.length}
+                </span>
+                <span className="settings-snapshot-count-label">
+                  Activity events
+                </span>
+              </div>
+            </div>
+
+            <div className="settings-link-actions">
+              <button
+                type="button"
+                className="settings-link-btn"
+                onClick={() => navigate('dashboard')}
+              >
+                <span className="settings-link-btn-label">
+                  <DashboardIcon size={15} />
+                  Open Dashboard
+                </span>
+                <ArrowRightIcon size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="settings-link-btn"
+                onClick={() => navigate('integrations')}
+              >
+                <span className="settings-link-btn-label">
+                  <IntegrationsIcon size={15} />
+                  Open Integrations
+                </span>
+                <ArrowRightIcon size={15} aria-hidden="true" />
+              </button>
+            </div>
+          </section>
+
+          <section className="settings-aside-card settings-aside-card--info">
+            <div>
+              <h3 className="settings-aside-title">How preferences work</h3>
+              <p className="settings-aside-subtitle">
+                Local-only configuration with no backend side effects.
+              </p>
+            </div>
+
+            <ul className="settings-info-list">
+              <li className="settings-info-item">
+                <span className="settings-info-icon" aria-hidden="true">
+                  <SettingsIcon size={13} />
+                </span>
+                <span className="settings-info-copy">
+                  <span className="settings-info-title">
+                    Local-only browser storage
+                  </span>
+                  <span className="settings-info-desc">
+                    Theme, density, confirmation prompts, banner visibility, and
+                    model presets are stored in localStorage for this browser.
+                  </span>
+                </span>
+              </li>
+              <li className="settings-info-item">
+                <span className="settings-info-icon" aria-hidden="true">
+                  <KeyIcon size={13} />
+                </span>
+                <span className="settings-info-copy">
+                  <span className="settings-info-title">No API keys here</span>
+                  <span className="settings-info-desc">
+                    No API keys, tokens, or database credentials are requested,
+                    rendered, or stored in the frontend.
+                  </span>
+                </span>
+              </li>
+              <li className="settings-info-item">
+                <span className="settings-info-icon" aria-hidden="true">
+                  <ShieldIcon size={13} />
+                </span>
+                <span className="settings-info-copy">
+                  <span className="settings-info-title">No database writes</span>
+                  <span className="settings-info-desc">
+                    Changing or resetting preferences never modifies PostgreSQL
+                    projects, integrations, or activity records.
+                  </span>
+                </span>
+              </li>
+            </ul>
+          </section>
+        </aside>
+      </div>
 
       <Modal
         open={confirmResetOpen}
@@ -351,10 +671,10 @@ export function SettingsPage(): ReactElement {
           </>
         }
       >
-        <p className="mcp-server-desc">
-          This resets appearance, density, confirmation prompts, banner visibility,
-          and model preset selections stored in your browser. Your projects and
-          integrations in PostgreSQL will remain intact.
+        <p className="settings-modal-copy">
+          This resets appearance, density, confirmation prompts, banner
+          visibility, and model preset selections stored in your browser. Your
+          projects and integrations in PostgreSQL will remain intact.
         </p>
       </Modal>
     </div>

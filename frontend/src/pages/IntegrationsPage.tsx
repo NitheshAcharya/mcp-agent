@@ -12,17 +12,23 @@ import {
   getInstallationStatusMeta,
   getVerifiedStatusMeta,
   McpServerDetailModal,
+  ServerGlyph,
 } from '../components/mcp';
 import '../components/mcp/mcp.css';
-import '../components/workspace/workspace.css';
+import './integrations.css';
 import {
+  AlertTriangleIcon,
   Badge,
   Button,
   Card,
+  CheckIcon,
+  DiscoverIcon,
   EmptyState,
   InfoIcon,
   IntegrationsIcon,
+  LayersIcon,
   Modal,
+  RefreshIcon,
   SectionHeader,
   ServerIcon,
   Toggle,
@@ -38,6 +44,49 @@ import {
 import type { AgentsStatusResponse, McpServer } from '../types';
 
 type IntegrationFilter = 'all' | 'enabled' | 'disabled';
+
+interface IntegrationPresentation {
+  configMeta: ReturnType<typeof getConfigurationStatusMeta>;
+  installMeta: ReturnType<typeof getInstallationStatusMeta>;
+  needsAttention: boolean;
+  fullyConfigured: boolean;
+  statusLabel: string;
+  statusTone: BadgeTone;
+}
+
+function getIntegrationPresentation(server: McpServer): IntegrationPresentation {
+  const configMeta = getConfigurationStatusMeta(server.configurationStatus);
+  const installMeta = getInstallationStatusMeta(server.installationStatus);
+  const needsAttention =
+    configMeta.value === 'needs_attention' || installMeta.value === 'failed';
+  const fullyConfigured =
+    configMeta.value === 'configured' && installMeta.value === 'installed';
+
+  let statusLabel: string;
+  let statusTone: BadgeTone;
+  if (needsAttention) {
+    statusLabel = 'Needs attention';
+    statusTone = 'warning';
+  } else if (!server.enabled) {
+    statusLabel = 'Disabled';
+    statusTone = 'neutral';
+  } else if (!fullyConfigured) {
+    statusLabel = 'Pending setup';
+    statusTone = 'info';
+  } else {
+    statusLabel = 'Enabled';
+    statusTone = 'success';
+  }
+
+  return {
+    configMeta,
+    installMeta,
+    needsAttention,
+    fullyConfigured,
+    statusLabel,
+    statusTone,
+  };
+}
 
 export function IntegrationsPage(): ReactElement {
   const {
@@ -150,6 +199,33 @@ export function IntegrationsPage(): ReactElement {
   );
   const disabledCount = mcpServers.length - enabledCount;
 
+  const configuredCount = useMemo(
+    () =>
+      mcpServers.filter(
+        (server) =>
+          getConfigurationStatusMeta(server.configurationStatus).value ===
+          'configured',
+      ).length,
+    [mcpServers],
+  );
+
+  const needsAttentionCount = useMemo(
+    () =>
+      mcpServers.filter((server) => {
+        const configMeta = getConfigurationStatusMeta(
+          server.configurationStatus,
+        );
+        const installMeta = getInstallationStatusMeta(
+          server.installationStatus,
+        );
+        return (
+          configMeta.value === 'needs_attention' ||
+          installMeta.value === 'failed'
+        );
+      }).length,
+    [mcpServers],
+  );
+
   const filteredServers = useMemo(() => {
     switch (filter) {
       case 'enabled':
@@ -177,9 +253,7 @@ export function IntegrationsPage(): ReactElement {
     try {
       await toggleMcpServerEnabled(server.id, nextEnabled);
     } catch (err) {
-      setActionError(
-        getErrorMessage(err, 'Failed to update integration.'),
-      );
+      setActionError(getErrorMessage(err, 'Failed to update integration.'));
     } finally {
       setBusyServerId(null);
     }
@@ -207,22 +281,30 @@ export function IntegrationsPage(): ReactElement {
     }
   };
 
+  const reconnectHint =
+    'Re-enable this project integration. Local runtime reconnection is handled by the Local Agent.';
+
   return (
-    <div className="page-stack">
-      <div className="page-header">
-        <div className="page-header-copy">
-          <div className="badge-row">
-            <h2 className="page-title">Integrations</h2>
+    <div className="page-stack integrations-page">
+      <header className="integrations-hero">
+        <div className="integrations-hero-copy">
+          <div className="integrations-hero-eyebrow">
             <Badge tone={isBackendReady ? 'info' : 'neutral'}>
-              {activeProject ? `Project: ${activeProject.name}` : 'Project Scoped'}
+              {activeProject
+                ? `Project: ${activeProject.name}`
+                : 'Project Scoped'}
             </Badge>
+            <span className="integrations-hero-kicker">
+              MCP Integration Control
+            </span>
           </div>
-          <p className="page-subtitle">
-            Manage MCP server integrations attached to the active project. Changes
-            persist to PostgreSQL via the FastAPI backend.
+          <h2 className="integrations-title">Integrations</h2>
+          <p className="integrations-subtitle">
+            Manage MCP server integrations attached to the active project.
+            Changes persist to PostgreSQL via the FastAPI backend.
           </p>
         </div>
-        <div className="page-header-actions">
+        <div className="integrations-hero-actions">
           <Button
             variant="secondary"
             disabled={isRefreshing || isLoading}
@@ -231,81 +313,58 @@ export function IntegrationsPage(): ReactElement {
               void loadAgentStatus();
             }}
           >
+            <RefreshIcon size={15} aria-hidden="true" />
             {isRefreshing ? 'Refreshing…' : 'Refresh'}
           </Button>
-          <Button variant="secondary" onClick={() => navigate('discover')}>
+          <Button variant="primary" onClick={() => navigate('discover')}>
+            <DiscoverIcon size={15} aria-hidden="true" />
             Browse MCP Discover
           </Button>
         </div>
-      </div>
+      </header>
 
       {actionError ? (
-        <div
-          className="callout"
-          role="alert"
-          style={{
-            backgroundColor: 'var(--status-danger-bg)',
-            borderColor: 'var(--status-danger-border)',
-            color: 'var(--status-danger-text)',
-          }}
-        >
-          <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-          <span>{actionError}</span>
+        <div className="integration-alert" role="alert">
+          <span className="integration-alert-icon" aria-hidden="true">
+            <InfoIcon size={16} />
+          </span>
+          <span className="integration-alert-copy">
+            <strong>Integration update failed</strong>
+            <span>{actionError}</span>
+          </span>
         </div>
       ) : null}
 
-      {/* Phase 7: Compact Local Agent Status Card */}
-      <Card className="section-card" padding="md">
-        <div className="exec-status-card-row">
-          <div className="exec-status-card-meta">
-            <div className="badge-row">
-              <h2 className="exec-subsection-title">Local Agent Status</h2>
-              <Badge tone={agentBadge.tone}>{agentBadge.label}</Badge>
-              {primaryAgent?.agent_version ? (
-                <Badge tone="neutral">v{primaryAgent.agent_version}</Badge>
-              ) : null}
+      <section
+        className={`agent-status-card agent-status-card--${agentBadge.tone}`}
+        aria-labelledby="local-agent-status-title"
+      >
+        <div className="agent-status-head">
+          <div className="agent-status-heading">
+            <span
+              className={`agent-status-orb agent-status-orb--${agentBadge.tone}`}
+              aria-hidden="true"
+            >
+              <ServerIcon size={18} />
+            </span>
+            <div>
+              <div className="agent-status-title-row">
+                <h2 id="local-agent-status-title" className="agent-status-title">
+                  Local Agent Status
+                </h2>
+                <Badge tone={agentBadge.tone}>{agentBadge.label}</Badge>
+                {primaryAgent?.agent_version ? (
+                  <Badge tone="neutral">v{primaryAgent.agent_version}</Badge>
+                ) : null}
+              </div>
+              <p className="agent-status-subtitle">
+                Outbound execution service for approved setup plans and local
+                runtime handoff.
+              </p>
             </div>
-
-            {agentError ? (
-              <span className="text-caption" style={{ color: 'var(--status-danger-text)' }}>
-                {agentError}
-              </span>
-            ) : primaryAgent ? (
-              <div className="exec-agent-meta">
-                <span>
-                  <strong>Agent:</strong> {primaryAgent.name}
-                </span>
-                <span>
-                  <strong>OS:</strong> {primaryAgent.os_info || 'Unknown'}
-                </span>
-                <span>
-                  <strong>Heartbeat:</strong>{' '}
-                  {primaryAgent.last_heartbeat_at
-                    ? formatTimestamp(primaryAgent.last_heartbeat_at)
-                    : 'Never'}
-                </span>
-              </div>
-            ) : (
-              <span className="text-caption text-muted">
-                {agentsStatus && !agentsStatus.configured
-                  ? 'Local Agent authentication is not configured on the backend yet.'
-                  : 'No Local Agent is currently connected. Start the Local Agent service to execute approved setup plans.'}
-              </span>
-            )}
-
-            {primaryCapabilities.length > 0 ? (
-              <div className="exec-cap-row">
-                <span className="text-caption text-muted">Capabilities:</span>
-                {primaryCapabilities.map((cap) => (
-                  <Badge key={cap} tone="info">
-                    {cap}
-                  </Badge>
-                ))}
-              </div>
-            ) : null}
           </div>
 
-          <div className="action-row">
+          <div className="agent-status-actions">
             <Button
               variant="secondary"
               size="sm"
@@ -317,68 +376,272 @@ export function IntegrationsPage(): ReactElement {
             <Button
               variant="primary"
               size="sm"
-              onClick={() => navigate('workspace')}
+              onClick={() => navigate('execution')}
             >
-              Go to Project Execution
+              Open Execution Monitor
             </Button>
           </div>
         </div>
-      </Card>
+
+        <div className="agent-status-body">
+          {agentError ? (
+            <div className="agent-status-error" role="alert">
+              <InfoIcon
+                size={15}
+                style={{ flexShrink: 0, marginTop: 1 }}
+                aria-hidden="true"
+              />
+              <span>{agentError}</span>
+            </div>
+          ) : primaryAgent ? (
+            <>
+              <div className="agent-status-meta-grid">
+                <div className="agent-status-meta-cell">
+                  <span className="agent-status-meta-label">Agent</span>
+                  <span className="agent-status-meta-value">
+                    {primaryAgent.name}
+                  </span>
+                </div>
+                <div className="agent-status-meta-cell">
+                  <span className="agent-status-meta-label">OS</span>
+                  <span className="agent-status-meta-value">
+                    {primaryAgent.os_info || 'Unknown'}
+                  </span>
+                </div>
+                <div className="agent-status-meta-cell">
+                  <span className="agent-status-meta-label">Heartbeat</span>
+                  <span className="agent-status-meta-value">
+                    {primaryAgent.last_heartbeat_at
+                      ? formatTimestamp(primaryAgent.last_heartbeat_at)
+                      : 'Never'}
+                  </span>
+                </div>
+              </div>
+              <div className="agent-status-caps">
+                <span className="agent-status-caps-label">Capabilities</span>
+                {primaryCapabilities.length > 0 ? (
+                  <div className="agent-status-caps-list">
+                    {primaryCapabilities.map((cap) => (
+                      <Badge key={cap} tone="info">
+                        {cap}
+                      </Badge>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-caption text-muted">
+                    No capabilities reported.
+                  </span>
+                )}
+              </div>
+            </>
+          ) : agentLoading ? (
+            <div className="agent-status-loading">
+              <span
+                className="agent-status-loading-dot"
+                aria-hidden="true"
+              />
+              <span>Checking Local Agent connection…</span>
+            </div>
+          ) : (
+            <div className="agent-status-empty">
+              <InfoIcon
+                size={15}
+                style={{ flexShrink: 0, marginTop: 1 }}
+                aria-hidden="true"
+              />
+              <span>
+                {agentsStatus && !agentsStatus.configured
+                  ? 'Local Agent authentication is not configured on the backend yet.'
+                  : 'No Local Agent is currently connected. Start the Local Agent service to execute approved setup plans.'}
+              </span>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {isBackendReady && !isLoading ? (
+        <section
+          className="integration-metrics"
+          aria-label="Integration summary"
+        >
+          <article className="integration-metric integration-metric--green">
+            <div className="integration-metric-top">
+              <span
+                className="integration-metric-icon"
+                aria-hidden="true"
+              >
+                <CheckIcon size={15} />
+              </span>
+              <span className="integration-metric-label">
+                Enabled integrations
+              </span>
+            </div>
+            <div className="integration-metric-value">
+              {enabledCount}
+              <span className="integration-metric-denom">
+                {' '}
+                / {mcpServers.length}
+              </span>
+            </div>
+            <p className="integration-metric-meta">
+              Project integrations currently enabled in the backend.
+            </p>
+          </article>
+
+          <article className="integration-metric integration-metric--violet">
+            <div className="integration-metric-top">
+              <span
+                className="integration-metric-icon"
+                aria-hidden="true"
+              >
+                <IntegrationsIcon size={15} />
+              </span>
+              <span className="integration-metric-label">
+                Attached records
+              </span>
+            </div>
+            <div className="integration-metric-value">{attachedCount}</div>
+            <p className="integration-metric-meta">
+              Persisted project integration records for the active project.
+            </p>
+          </article>
+
+          <article className="integration-metric integration-metric--blue">
+            <div className="integration-metric-top">
+              <span
+                className="integration-metric-icon"
+                aria-hidden="true"
+              >
+                <LayersIcon size={15} />
+              </span>
+              <span className="integration-metric-label">Configured</span>
+            </div>
+            <div className="integration-metric-value">
+              {configuredCount}
+              <span className="integration-metric-denom">
+                {' '}
+                / {mcpServers.length}
+              </span>
+            </div>
+            <p className="integration-metric-meta">
+              Catalog servers marked configured by backend state.
+            </p>
+          </article>
+
+          <article className="integration-metric integration-metric--amber">
+            <div className="integration-metric-top">
+              <span
+                className="integration-metric-icon"
+                aria-hidden="true"
+              >
+                <AlertTriangleIcon size={15} />
+              </span>
+              <span className="integration-metric-label">
+                Needs attention
+              </span>
+            </div>
+            <div className="integration-metric-value">
+              {needsAttentionCount}
+            </div>
+            <p className="integration-metric-meta">
+              Configuration flagged needs_attention or installation failed.
+            </p>
+          </article>
+        </section>
+      ) : null}
 
       <div className="callout callout-info" role="note">
-        <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+        <InfoIcon
+          size={16}
+          style={{ flexShrink: 0, marginTop: 2 }}
+          aria-hidden="true"
+        />
         <span>
-          <strong>Persisted Project Configuration:</strong> Toggling an integration
-          calls <code className="text-mono">PUT</code> /{' '}
-          <code className="text-mono">PATCH /projects/&#123;id&#125;/integrations</code>{' '}
+          <strong>Persisted Project Configuration:</strong> Toggling an
+          integration calls <code className="text-mono">PUT</code> /{' '}
+          <code className="text-mono">
+            PATCH /projects/&#123;id&#125;/integrations
+          </code>{' '}
           and records an activity log entry. Approved setup plans execute
           through the Local Agent in the Project Workspace.
         </span>
       </div>
 
       {isLoading || isIntegrationsLoading ? (
-        <EmptyState
-          icon={<IntegrationsIcon size={20} />}
-          title="Loading integrations…"
-          description="Fetching project integration state from the FastAPI backend."
-        />
+        <Card className="integrations-state-card" padding="lg">
+          <div className="integration-loading-head">
+            <span
+              className="integration-loading-pulse"
+              aria-hidden="true"
+            />
+            <div>
+              <h2 className="integration-state-title">
+                Loading integrations…
+              </h2>
+              <p className="integration-state-copy">
+                Fetching project integration state from the FastAPI backend.
+              </p>
+            </div>
+          </div>
+          <div className="integration-skeleton-grid" aria-hidden="true">
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="integration-skeleton-card">
+                <div className="integration-skeleton-line integration-skeleton-line--title" />
+                <div className="integration-skeleton-line integration-skeleton-line--wide" />
+                <div className="integration-skeleton-line integration-skeleton-line--mid" />
+                <div className="integration-skeleton-line integration-skeleton-line--panel" />
+                <div className="integration-skeleton-line integration-skeleton-line--short" />
+              </div>
+            ))}
+          </div>
+        </Card>
       ) : !isBackendReady ? (
-        <EmptyState
-          icon={<InfoIcon size={20} />}
-          title={
-            !apiReachable
-              ? 'Backend API unreachable'
-              : backendHealth?.database.status === 'not_configured'
-                ? 'Database not configured'
-                : 'Database unavailable'
-          }
-          description={
-            error ||
-            'Connect to the FastAPI backend and PostgreSQL database to manage project integrations.'
-          }
-          action={
-            <Button
-              variant="primary"
-              disabled={isRefreshing}
-              onClick={() => void refreshAll()}
-            >
-              {isRefreshing ? 'Retrying…' : 'Retry Connection'}
-            </Button>
-          }
-        />
+        <Card className="integrations-state-card" padding="lg">
+          <EmptyState
+            icon={<InfoIcon size={20} />}
+            title={
+              !apiReachable
+                ? 'Backend API unreachable'
+                : backendHealth?.database.status === 'not_configured'
+                  ? 'Database not configured'
+                  : 'Database unavailable'
+            }
+            description={
+              error ||
+              'Connect to the FastAPI backend and PostgreSQL database to manage project integrations.'
+            }
+            action={
+              <Button
+                variant="primary"
+                disabled={isRefreshing}
+                onClick={() => void refreshAll()}
+              >
+                {isRefreshing ? 'Retrying…' : 'Retry Connection'}
+              </Button>
+            }
+          />
+        </Card>
       ) : !activeProject ? (
-        <EmptyState
-          icon={<IntegrationsIcon size={20} />}
-          title="No active project selected"
-          description="Integrations are scoped to a project workspace. Create or select a project on the Dashboard to configure MCP servers."
-          action={
-            <Button variant="primary" onClick={() => navigate('dashboard')}>
-              Go to Dashboard
-            </Button>
-          }
-        />
+        <Card className="integrations-state-card" padding="lg">
+          <EmptyState
+            icon={<IntegrationsIcon size={20} />}
+            title="No active project selected"
+            description="Integrations are scoped to a project workspace. Create or select a project on the Dashboard to configure MCP servers."
+            action={
+              <Button
+                variant="primary"
+                onClick={() => navigate('dashboard')}
+              >
+                Go to Dashboard
+              </Button>
+            }
+          />
+        </Card>
       ) : (
-        <Card className="section-card">
+        <Card
+          className="section-card integrations-catalog-card"
+          padding="lg"
+        >
           <SectionHeader
             title={`Integrations for ${activeProject.name}`}
             description={`${enabledCount} enabled · ${attachedCount} persisted record${attachedCount === 1 ? '' : 's'} of ${mcpServers.length} catalog servers.`}
@@ -389,9 +652,9 @@ export function IntegrationsPage(): ReactElement {
             }
           />
 
-          <div className="filter-bar">
+          <div className="integrations-filter-bar">
             <div
-              className="filter-pills"
+              className="integration-tabs"
               role="tablist"
               aria-label="Filter integrations by project status"
             >
@@ -399,32 +662,40 @@ export function IntegrationsPage(): ReactElement {
                 type="button"
                 role="tab"
                 aria-selected={filter === 'all'}
-                className={`filter-pill ${filter === 'all' ? 'is-active' : ''}`}
+                aria-label={`All (${mcpServers.length})`}
+                className={`integration-tab ${filter === 'all' ? 'is-active' : ''}`}
                 onClick={() => setFilter('all')}
               >
-                All ({mcpServers.length})
+                <span>All</span>
+                <span className="integration-tab-count">
+                  {mcpServers.length}
+                </span>
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={filter === 'enabled'}
-                className={`filter-pill ${filter === 'enabled' ? 'is-active' : ''}`}
+                aria-label={`Enabled (${enabledCount})`}
+                className={`integration-tab ${filter === 'enabled' ? 'is-active' : ''}`}
                 onClick={() => setFilter('enabled')}
               >
-                Enabled ({enabledCount})
+                <span>Enabled</span>
+                <span className="integration-tab-count">{enabledCount}</span>
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={filter === 'disabled'}
-                className={`filter-pill ${filter === 'disabled' ? 'is-active' : ''}`}
+                aria-label={`Disabled (${disabledCount})`}
+                className={`integration-tab ${filter === 'disabled' ? 'is-active' : ''}`}
                 onClick={() => setFilter('disabled')}
               >
-                Disabled ({disabledCount})
+                <span>Disabled</span>
+                <span className="integration-tab-count">{disabledCount}</span>
               </button>
             </div>
 
-            <span className="text-caption text-muted">
+            <span className="integration-filter-note">
               {settings.confirmBeforeDisableIntegration
                 ? 'Disable confirmation prompt is active (Settings)'
                 : 'Instant toggle active (confirmations optional in Settings)'}
@@ -470,88 +741,250 @@ export function IntegrationsPage(): ReactElement {
               }
             />
           ) : (
-            <div className="mcp-integration-list">
+            <div className="integration-grid">
               {filteredServers.map((server) => {
-                const verifiedMeta = getVerifiedStatusMeta(server.verifiedStatus);
+                const verifiedMeta = getVerifiedStatusMeta(
+                  server.verifiedStatus,
+                );
                 const categoryTone = getCategoryTone(server.category);
-                const configMeta = getConfigurationStatusMeta(
-                  server.configurationStatus,
-                );
-                const installMeta = getInstallationStatusMeta(
-                  server.installationStatus,
-                );
-                const permissionCount = Object.keys(
-                  server.permissions ?? {},
-                ).length;
+                const {
+                  configMeta,
+                  installMeta,
+                  needsAttention,
+                  fullyConfigured,
+                  statusLabel,
+                  statusTone,
+                } = getIntegrationPresentation(server);
+                const isBusy = busyServerId === server.id;
+                const showReconnect = server.enabled && !fullyConfigured;
+                const reconnectHintId = `integration-reconnect-hint-${server.id}`;
+                const updatedLabel = server.integrationUpdatedAt
+                  ? formatTimestamp(server.integrationUpdatedAt)
+                  : 'Not synced';
+                const versionLabel =
+                  server.version || server.installedVersion || 'Not listed';
 
                 return (
-                  <Card key={server.id} padding="md">
-                    <div className="mcp-integration-row">
-                      <div className="mcp-integration-info">
-                        <div className="badge-row">
-                          <span className="mcp-server-icon-box" aria-hidden="true">
-                            <ServerIcon size={16} />
+                  <article
+                    key={server.id}
+                    className={`integration-card ${
+                      server.enabled ? 'is-enabled' : 'is-disabled'
+                    } ${needsAttention ? 'is-attention' : ''} ${
+                      isBusy ? 'is-busy' : ''
+                    }`}
+                    aria-labelledby={`integration-card-${server.id}`}
+                    aria-busy={isBusy}
+                  >
+                    <div className="integration-card-top">
+                      <div className="integration-card-head">
+                        <div className="integration-card-identity">
+                          <span className="integration-glyph-wrap">
+                            <ServerGlyph
+                              name={server.name}
+                              category={server.category}
+                              size="md"
+                            />
                           </span>
-                          <h3 className="mcp-server-name">{server.name}</h3>
+                          <div className="integration-card-title-wrap">
+                            <h3
+                              id={`integration-card-${server.id}`}
+                              className="integration-card-name"
+                            >
+                              {server.name}
+                            </h3>
+                            <span className="integration-card-package">
+                              {server.packageName}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="integration-card-badges">
                           <Badge tone={categoryTone}>{server.category}</Badge>
                           <Badge tone={verifiedMeta.tone}>
                             {verifiedMeta.label}
                           </Badge>
-                          <Badge tone={server.enabled ? 'success' : 'neutral'}>
-                            {server.enabled ? 'Enabled' : 'Disabled'}
-                          </Badge>
-                          {server.configurationStatus ? (
-                            <Badge tone={configMeta.tone}>
-                              {configMeta.label}
-                            </Badge>
-                          ) : null}
-                        </div>
-
-                        <p className="mcp-server-desc">
-                          {server.description || 'No catalog description provided.'}
-                        </p>
-
-                        <div className="meta-row">
-                          <span className="text-mono">{server.packageName}</span>
-                          <span>Transport: {server.transport}</span>
-                          <span>Runtime: {server.runtime}</span>
-                          <span>Install: {installMeta.label}</span>
-                          <span>
-                            Permissions:{' '}
-                            {permissionCount > 0
-                              ? `${permissionCount} configured`
-                              : 'Default (none)'}
-                          </span>
+                          <Badge tone={statusTone}>{statusLabel}</Badge>
                         </div>
                       </div>
 
-                      <div className="mcp-integration-controls">
+                      <p className="integration-card-desc">
+                        {server.description ||
+                          'No catalog description provided.'}
+                      </p>
+                    </div>
+
+                    <div className="integration-health-panel">
+                      <span className="integration-health-panel-title">
+                        Verification &amp; readiness
+                      </span>
+                      <div className="integration-health-row">
+                        <span className="integration-health-label">
+                          <span
+                            className={`integration-status-dot integration-status-dot--${verifiedMeta.tone}`}
+                            aria-hidden="true"
+                          />
+                          Registry verification
+                        </span>
+                        <span className="integration-health-value">
+                          {verifiedMeta.label}
+                        </span>
+                      </div>
+                      <div className="integration-health-row">
+                        <span className="integration-health-label">
+                          <span
+                            className={`integration-status-dot integration-status-dot--${
+                              server.enabled ? 'success' : 'neutral'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          Project integration
+                        </span>
+                        <span className="integration-health-value">
+                          {server.enabled ? 'Enabled' : 'Disabled'}
+                        </span>
+                      </div>
+                      <div className="integration-health-row">
+                        <span className="integration-health-label">
+                          <span
+                            className={`integration-status-dot integration-status-dot--${configMeta.tone}`}
+                            aria-hidden="true"
+                          />
+                          Configuration readiness
+                        </span>
+                        <span className="integration-health-value">
+                          {configMeta.label}
+                        </span>
+                      </div>
+                      <div className="integration-health-row">
+                        <span className="integration-health-label">
+                          <span
+                            className={`integration-status-dot integration-status-dot--${installMeta.tone}`}
+                            aria-hidden="true"
+                          />
+                          Installation status
+                        </span>
+                        <span className="integration-health-value">
+                          {installMeta.label}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="integration-capabilities">
+                      <span className="integration-capabilities-label">
+                        Available tools &amp; capabilities
+                      </span>
+                      {server.capabilities.length > 0 ? (
+                        <div className="integration-capability-list">
+                          {server.capabilities.map((capability) => (
+                            <span
+                              key={capability}
+                              className="integration-capability-chip"
+                            >
+                              {capability}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="integration-capability-empty">
+                          No capabilities listed in catalog.
+                        </span>
+                      )}
+                      <span className="integration-capabilities-caption">
+                        Catalog capabilities reported as available tools after
+                        Local Agent setup.
+                      </span>
+                    </div>
+
+                    <div className="integration-meta-grid">
+                      <div className="integration-meta-item">
+                        <span className="integration-meta-label">
+                          Transport
+                        </span>
+                        <span className="integration-meta-value integration-meta-value--mono">
+                          {server.transport}
+                        </span>
+                      </div>
+                      <div className="integration-meta-item">
+                        <span className="integration-meta-label">Runtime</span>
+                        <span className="integration-meta-value">
+                          {server.runtime}
+                        </span>
+                      </div>
+                      <div className="integration-meta-item">
+                        <span className="integration-meta-label">Version</span>
+                        <span className="integration-meta-value integration-meta-value--mono">
+                          {versionLabel}
+                        </span>
+                      </div>
+                      <div className="integration-meta-item">
+                        <span className="integration-meta-label">Updated</span>
+                        <span className="integration-meta-value">
+                          {updatedLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="integration-card-footer">
+                      <div className="integration-card-actions">
                         <Button
                           variant="secondary"
                           size="sm"
+                          disabled={isBusy}
                           onClick={() => setDetailServerId(server.id)}
                         >
-                          Details
+                          Configure
                         </Button>
-                        <div className="mcp-integration-toggle-wrap">
-                          <Toggle
-                            checked={server.enabled}
-                            disabled={busyServerId === server.id}
-                            onChange={(nextChecked) =>
-                              handleToggleRequest(server, nextChecked)
-                            }
-                            label={
-                              busyServerId === server.id
-                                ? 'Saving…'
-                                : server.enabled
-                                  ? 'Enabled'
-                                  : 'Disabled'
-                            }
-                          />
-                        </div>
+
+                        {!server.enabled ? (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={isBusy}
+                            title="Enable this project integration in the backend."
+                            onClick={() => void performToggle(server, true)}
+                          >
+                            {isBusy ? 'Connecting…' : 'Connect'}
+                          </Button>
+                        ) : showReconnect ? (
+                          <>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={isBusy}
+                              title={reconnectHint}
+                              aria-describedby={reconnectHintId}
+                              onClick={() => void performToggle(server, true)}
+                            >
+                              {isBusy ? 'Reconnecting…' : 'Reconnect'}
+                            </Button>
+                            <span
+                              id={reconnectHintId}
+                              className="integration-sr-only"
+                            >
+                              {reconnectHint}
+                            </span>
+                          </>
+                        ) : null}
+                      </div>
+
+                      <div className="integration-toggle-wrap">
+                        <Toggle
+                          checked={server.enabled}
+                          disabled={isBusy}
+                          onChange={(nextChecked) =>
+                            handleToggleRequest(server, nextChecked)
+                          }
+                          label={
+                            isBusy
+                              ? 'Saving…'
+                              : server.enabled
+                                ? 'Enabled'
+                                : 'Disabled'
+                          }
+                        />
                       </div>
                     </div>
-                  </Card>
+                  </article>
                 );
               })}
             </div>
@@ -559,37 +992,45 @@ export function IntegrationsPage(): ReactElement {
         </Card>
       )}
 
-      <Card className="section-card future-panel">
+      <section
+        className="integration-roadmap"
+        aria-labelledby="integration-roadmap-title"
+      >
         <SectionHeader
-          title="Future Configuration & Permissions"
-          description="Reserved space for local MCP client configuration, permission scoping, and config diff review in a later phase."
-          badge={<Badge tone="neutral">Future Phase — Not Active</Badge>}
+          title="Planned Configuration Tools"
+          description="Not yet available — planned for a later phase and not active in this build. These items are non-interactive placeholders only."
+          badge={<Badge tone="neutral">Planned · Not active</Badge>}
         />
 
-        <div className="future-slot-grid">
-          <div className="future-slot">
-            <span className="future-slot-title">Target MCP Clients</span>
-            <span className="future-slot-copy">
-              Reserved slots for Claude Desktop, Cursor, and VS Code profile
-              detection and per-client sync targets.
+        <div className="integration-roadmap-list">
+          <div className="integration-roadmap-item">
+            <span className="integration-roadmap-item-title">
+              Config diff previews
+            </span>
+            <span className="integration-roadmap-item-copy">
+              Review generated MCP client configuration changes before applying
+              them.
             </span>
           </div>
-          <div className="future-slot">
-            <span className="future-slot-title">Permission Scopes</span>
-            <span className="future-slot-copy">
-              Reserved controls for read-only vs write tool policies, folder
-              allowlists, and human-approval gates.
+          <div className="integration-roadmap-item">
+            <span className="integration-roadmap-item-title">
+              Policy templates
+            </span>
+            <span className="integration-roadmap-item-copy">
+              Reusable permission scoping templates for local tool access.
             </span>
           </div>
-          <div className="future-slot">
-            <span className="future-slot-title">Config Diff Previews</span>
-            <span className="future-slot-copy">
-              Reserved preview pane for reviewing generated JSON configuration
-              diffs before applying changes via the local agent.
+          <div className="integration-roadmap-item">
+            <span className="integration-roadmap-item-title">
+              Per-client sync targets
+            </span>
+            <span className="integration-roadmap-item-copy">
+              Detection and sync targets for Claude Desktop, Cursor, and VS Code
+              profiles.
             </span>
           </div>
         </div>
-      </Card>
+      </section>
 
       <McpServerDetailModal
         server={detailServer}

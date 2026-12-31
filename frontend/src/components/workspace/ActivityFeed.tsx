@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react';
 import { formatTimestamp } from '../../services';
 import type { ActivityItem } from '../../types';
-import { Badge, EmptyState, InfoIcon, type BadgeTone } from '../ui';
+import { Badge, ClockIcon, EmptyState, InfoIcon, type BadgeTone } from '../ui';
+import '../dashboard/activity-feed.css';
 
 export interface ActivityFeedProps {
   items: ActivityItem[];
@@ -27,13 +28,16 @@ function getActivityMeta(eventType: string): { label: string; tone: BadgeTone } 
       return { label: 'Integration', tone: 'neutral' };
     default:
       return {
-        label: eventType.replace(/[._-]+/g, ' '),
+        label: (eventType || 'event').replace(/[._-]+/g, ' '),
         tone: 'neutral',
       };
   }
 }
 
-export function ActivityFeed({ items, maxItems = 12 }: ActivityFeedProps): ReactElement {
+export function ActivityFeed({
+  items,
+  maxItems = 12,
+}: ActivityFeedProps): ReactElement {
   const visibleItems = items.slice(0, maxItems);
 
   if (visibleItems.length === 0) {
@@ -47,23 +51,33 @@ export function ActivityFeed({ items, maxItems = 12 }: ActivityFeedProps): React
   }
 
   return (
-    <div className="activity-feed-list">
+    <div className="activity-feed-list activity-timeline">
       {visibleItems.map((item) => {
         const meta = getActivityMeta(item.type);
         return (
-          <div key={item.id} className="activity-feed-item">
-            <div className="activity-feed-top">
-              <div className="badge-row">
-                <Badge tone={meta.tone}>{meta.label}</Badge>
+          <div
+            key={item.id}
+            className={`activity-feed-item activity-timeline-item activity-tone-${meta.tone}`}
+          >
+            <span
+              className={`activity-timeline-dot activity-dot-${meta.tone}`}
+              aria-hidden="true"
+            />
+            <div className="activity-timeline-content">
+              <div className="activity-feed-top">
+                <div className="badge-row">
+                  <Badge tone={meta.tone}>{meta.label}</Badge>
+                </div>
+                <span className="activity-feed-time">
+                  <ClockIcon size={11} />
+                  {formatTimestamp(item.timestamp)}
+                </span>
               </div>
-              <span className="activity-feed-time">
-                {formatTimestamp(item.timestamp)}
-              </span>
+              <p className="activity-feed-title">{item.title}</p>
+              {item.detail ? (
+                <p className="activity-feed-detail">{item.detail}</p>
+              ) : null}
             </div>
-            <p className="activity-feed-title">{item.title}</p>
-            {item.detail ? (
-              <p className="activity-feed-detail">{item.detail}</p>
-            ) : null}
           </div>
         );
       })}

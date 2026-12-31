@@ -8,6 +8,12 @@ export interface RouteMeta {
   hash: string;
 }
 
+export interface NavGroup {
+  id: string;
+  label: string;
+  routes: readonly AppRoute[];
+}
+
 export const ROUTE_META: Record<AppRoute, RouteMeta> = {
   dashboard: {
     id: 'dashboard',
@@ -20,8 +26,29 @@ export const ROUTE_META: Record<AppRoute, RouteMeta> = {
     id: 'workspace',
     label: 'Project Workspace',
     title: 'Project Workspace',
-    subtitle: 'Project metadata, development goals, and future analysis slots',
+    subtitle: 'Project brief, AI requirement analysis, and MCP recommendations',
     hash: '#/workspace',
+  },
+  'setup-plans': {
+    id: 'setup-plans',
+    label: 'Setup Plans',
+    title: 'Setup Plans',
+    subtitle: 'Review prerequisites, configuration, permissions, and approve plans',
+    hash: '#/setup-plans',
+  },
+  execution: {
+    id: 'execution',
+    label: 'Execution Monitor',
+    title: 'Execution Monitor',
+    subtitle: 'Track live local-agent setup jobs, progress, logs, and errors',
+    hash: '#/execution',
+  },
+  orchestration: {
+    id: 'orchestration',
+    label: 'Visual Orchestration',
+    title: 'Visual Orchestration',
+    subtitle: 'See how your project moves from requirement analysis to MCP tools',
+    hash: '#/orchestration',
   },
   discover: {
     id: 'discover',
@@ -46,10 +73,29 @@ export const ROUTE_META: Record<AppRoute, RouteMeta> = {
   },
 };
 
-export const ROUTE_ORDER: readonly AppRoute[] = [
-  'dashboard',
-  'workspace',
-  'discover',
-  'integrations',
-  'settings',
+export const NAV_GROUPS: readonly NavGroup[] = [
+  {
+    id: 'overview',
+    label: 'Overview',
+    routes: ['dashboard'],
+  },
+  {
+    id: 'build',
+    label: 'Build',
+    routes: ['workspace', 'discover', 'setup-plans'],
+  },
+  {
+    id: 'operate',
+    label: 'Operate',
+    routes: ['execution', 'orchestration', 'integrations'],
+  },
+  {
+    id: 'system',
+    label: 'System',
+    routes: ['settings'],
+  },
 ];
+
+export const ROUTE_ORDER: readonly AppRoute[] = NAV_GROUPS.flatMap((group) => [
+  ...group.routes,
+]);

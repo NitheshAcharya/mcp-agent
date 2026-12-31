@@ -1,3 +1,5 @@
+import './workspace-premium.css';
+
 export { ActivityFeed, type ActivityFeedProps } from './ActivityFeed';
 export {
   ExecutionConfirmModal,

@@ -88,15 +88,7 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps): ReactE
     >
       <form id={formId} className="workspace-form-stack" onSubmit={(e) => void handleSubmit(e)} noValidate>
         {submitError ? (
-          <div
-            className="callout"
-            role="alert"
-            style={{
-              backgroundColor: 'var(--status-danger-bg)',
-              borderColor: 'var(--status-danger-border)',
-              color: 'var(--status-danger-text)',
-            }}
-          >
+          <div className="callout ai-callout-danger" role="alert">
             <span>{submitError}</span>
           </div>
         ) : null}

@@ -6,16 +6,21 @@ import {
   type ReactElement,
 } from 'react';
 import {
+  ActivityIcon,
   Badge,
   Button,
   Card,
   CheckIcon,
+  ChevronRightIcon,
   EmptyState,
+  FlowIcon,
   InfoIcon,
   Input,
+  LayersIcon,
   PlusIcon,
   SectionHeader,
   Select,
+  SparklesIcon,
   Textarea,
   WorkspaceIcon,
   type BadgeTone,
@@ -27,8 +32,9 @@ import {
   RequirementAnalysisPanel,
   SetupPlansPanel,
 } from '../components/workspace';
+import { OrchestrationView } from '../components/orchestration';
 import '../components/workspace/workspace.css';
-import { useAppState } from '../hooks';
+import { useAppState, useSetupPlanDraft } from '../hooks';
 import {
   formatTimestamp,
   getErrorMessage,
@@ -39,6 +45,7 @@ import type {
   ProjectStatus,
   ProjectType,
   SelectedServerSummary,
+  WorkspaceView,
 } from '../types';
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: ProjectStatus; label: string }> = [
@@ -56,7 +63,69 @@ const STATUS_BADGE_MAP: Record<
   archived: { label: 'Archived', tone: 'warning' },
 };
 
-export function ProjectWorkspacePage(): ReactElement {
+const VIEW_HEADER: Record<
+  WorkspaceView,
+  { title: string; subtitle: string }
+> = {
+  workspace: {
+    title: 'Project Workspace',
+    subtitle:
+      'Shape your project brief and development goal, run AI requirement analysis, and shortlist MCP servers for setup planning.',
+  },
+  'setup-plans': {
+    title: 'Setup Plans',
+    subtitle:
+      'Generate reviewable setup plans, inspect prerequisites, configuration and permissions, and approve plans before any local installation.',
+  },
+  execution: {
+    title: 'Execution Monitor',
+    subtitle:
+      'Follow approved setup jobs through your Local Agent with live progress, step-by-step stages, and sanitised execution logs.',
+  },
+  orchestration: {
+    title: 'Visual Orchestration',
+    subtitle:
+      'See how your project moves from requirements to discovery, setup planning, Local Agent execution, and connected MCP tools.',
+  },
+};
+
+const WORKSPACE_STAGES: ReadonlyArray<{
+  view: WorkspaceView;
+  label: string;
+  shortLabel: string;
+}> = [
+  { view: 'workspace', label: 'Project Brief & Discovery', shortLabel: 'Workspace' },
+  { view: 'setup-plans', label: 'Setup Plans', shortLabel: 'Setup Plans' },
+  { view: 'execution', label: 'Execution Monitor', shortLabel: 'Execution' },
+  { view: 'orchestration', label: 'Visual Orchestration', shortLabel: 'Orchestration' },
+];
+
+function StageIcon({
+  view,
+  size = 16,
+}: {
+  view: WorkspaceView;
+  size?: number;
+}): ReactElement {
+  switch (view) {
+    case 'workspace':
+      return <WorkspaceIcon size={size} />;
+    case 'setup-plans':
+      return <LayersIcon size={size} />;
+    case 'execution':
+      return <ActivityIcon size={size} />;
+    case 'orchestration':
+      return <FlowIcon size={size} />;
+  }
+}
+
+export interface ProjectWorkspacePageProps {
+  view?: WorkspaceView;
+}
+
+export function ProjectWorkspacePage({
+  view = 'workspace',
+}: ProjectWorkspacePageProps): ReactElement {
   const {
     projects,
     activeProject,
@@ -94,16 +163,18 @@ export function ProjectWorkspacePage(): ReactElement {
   const [showInitialPrompt, setShowInitialPrompt] = useState(false);
   const [analysisRevision, setAnalysisRevision] = useState(0);
   const [planRevision, setPlanRevision] = useState(0);
-  const [selectedServerIds, setSelectedServerIds] = useState<string[]>([]);
-  const [selectedServerMetaMap, setSelectedServerMetaMap] = useState<
-    Record<string, SelectedServerSummary>
-  >({});
+
+  const {
+    selectedServers,
+    selectedServerIds,
+    toggleServer,
+    removeServer,
+    clearSelection,
+  } = useSetupPlanDraft(activeProject?.id ?? null);
 
   useEffect(() => {
     setAnalysisRevision(0);
     setPlanRevision(0);
-    setSelectedServerIds([]);
-    setSelectedServerMetaMap({});
     if (!activeProject) {
       setNameDraft('');
       setProjectTypeDraft('general');
@@ -141,43 +212,27 @@ export function ProjectWorkspacePage(): ReactElement {
     [projects],
   );
 
-  const selectedServers = useMemo<SelectedServerSummary[]>(() => {
-    const byId = new Map(mcpServers.map((server) => [server.id, server]));
-    return selectedServerIds.map((id) => {
-      const meta = selectedServerMetaMap[id];
-      if (meta) return meta;
-      const catalog = byId.get(id);
-      if (catalog) {
-        return {
-          id: catalog.id,
-          name: catalog.name,
-          packageName: catalog.packageName,
-        };
-      }
-      return { id, name: id };
-    });
-  }, [selectedServerIds, selectedServerMetaMap, mcpServers]);
-
   const handleToggleSelectServer = (
     serverId: string,
     serverMeta?: SelectedServerSummary,
   ) => {
-    setSelectedServerIds((prev) =>
-      prev.includes(serverId)
-        ? prev.filter((id) => id !== serverId)
-        : [...prev, serverId],
-    );
     if (serverMeta) {
-      setSelectedServerMetaMap((prev) => ({
-        ...prev,
-        [serverId]: serverMeta,
-      }));
+      toggleServer(serverMeta);
+      return;
     }
+    const catalog = mcpServers.find((server) => server.id === serverId);
+    const summary: SelectedServerSummary = catalog
+      ? {
+          id: catalog.id,
+          name: catalog.title?.trim() || catalog.name,
+          packageName: catalog.packageName,
+        }
+      : { id: serverId, name: serverId };
+    toggleServer(summary);
   };
 
   const handleOpenSetupPlanning = () => {
-    const target = document.getElementById('setup-plans-section');
-    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    navigate('setup-plans');
   };
 
   const handleSaveDetails = async (event: FormEvent<HTMLFormElement>) => {
@@ -235,21 +290,46 @@ export function ProjectWorkspacePage(): ReactElement {
     }
   };
 
+  const header = VIEW_HEADER[view];
+
   return (
-    <div className="page-stack">
-      <div className="page-header">
+    <div className="page-stack ws-page" data-workspace-view={view}>
+      <div className="page-header ws-page-header">
         <div className="page-header-copy">
-          <h2 className="page-title">Project Workspace</h2>
-          <p className="page-subtitle">
-            Edit persisted project metadata, save your development goal to
-            PostgreSQL, run AI requirement analysis, and discover ranked MCP
-            server recommendations.
-          </p>
+          <h2 className="page-title">{header.title}</h2>
+          <p className="page-subtitle">{header.subtitle}</p>
         </div>
         <div className="page-header-actions">
           <Button variant="secondary" onClick={() => navigate('dashboard')}>
             Back to Dashboard
           </Button>
+          {view === 'setup-plans' ? (
+            <Button
+              variant="secondary"
+              onClick={() => navigate('execution')}
+            >
+              <ActivityIcon size={16} />
+              Execution Monitor
+            </Button>
+          ) : null}
+          {view === 'execution' ? (
+            <Button
+              variant="secondary"
+              onClick={() => navigate('setup-plans')}
+            >
+              <LayersIcon size={16} />
+              Setup Plans
+            </Button>
+          ) : null}
+          {view === 'orchestration' ? (
+            <Button
+              variant="secondary"
+              onClick={() => navigate('workspace')}
+            >
+              <SparklesIcon size={16} />
+              Open Workspace
+            </Button>
+          ) : null}
           <Button
             variant="primary"
             disabled={!isBackendReady}
@@ -262,7 +342,7 @@ export function ProjectWorkspacePage(): ReactElement {
       </div>
 
       {/* Project Selector */}
-      <Card className="section-card">
+      <Card className="section-card ws-selector-card">
         <div className="workspace-selector-bar">
           <div className="workspace-selector-field">
             <Select
@@ -300,6 +380,38 @@ export function ProjectWorkspacePage(): ReactElement {
           ) : null}
         </div>
       </Card>
+
+      {/* Workspace Stage Navigation Strip */}
+      {isBackendReady && !isLoading ? (
+        <nav className="ws-stage-nav" aria-label="Workspace views">
+          {WORKSPACE_STAGES.map((stage, index) => {
+            const isActive = stage.view === view;
+            return (
+              <div key={stage.view} className="ws-stage-nav-item">
+                <button
+                  type="button"
+                  className={`ws-stage-tab ${isActive ? 'is-active' : ''}`}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => navigate(stage.view)}
+                >
+                  <span className="ws-stage-tab-icon" aria-hidden="true">
+                    <StageIcon view={stage.view} size={15} />
+                  </span>
+                  <span className="ws-stage-tab-copy">
+                    <span className="ws-stage-tab-index">Step {index + 1}</span>
+                    <span className="ws-stage-tab-label">{stage.label}</span>
+                  </span>
+                </button>
+                {index < WORKSPACE_STAGES.length - 1 ? (
+                  <span className="ws-stage-chevron" aria-hidden="true">
+                    <ChevronRightIcon size={14} />
+                  </span>
+                ) : null}
+              </div>
+            );
+          })}
+        </nav>
+      ) : null}
 
       {isLoading ? (
         <EmptyState
@@ -348,11 +460,11 @@ export function ProjectWorkspacePage(): ReactElement {
             </>
           }
         />
-      ) : (
+      ) : view === 'workspace' ? (
         <>
           {/* Editable Project Details & Development Goal */}
-          <div className="page-grid-2">
-            <Card className="section-card">
+          <div className="page-grid-2 ws-brief-grid">
+            <Card className="section-card ws-form-card">
               <SectionHeader
                 title="Project Details"
                 description="Changes persist to PostgreSQL via PATCH /api/v1/projects/{id}."
@@ -365,15 +477,8 @@ export function ProjectWorkspacePage(): ReactElement {
                 noValidate
               >
                 {detailsError ? (
-                  <div
-                    className="callout"
-                    role="alert"
-                    style={{
-                      backgroundColor: 'var(--status-danger-bg)',
-                      borderColor: 'var(--status-danger-border)',
-                      color: 'var(--status-danger-text)',
-                    }}
-                  >
+                  <div className="callout ai-callout-danger" role="alert">
+                    <InfoIcon size={16} />
                     <span>{detailsError}</span>
                   </div>
                 ) : null}
@@ -452,10 +557,10 @@ export function ProjectWorkspacePage(): ReactElement {
               </form>
             </Card>
 
-            <Card className="section-card">
+            <Card className="section-card ws-form-card">
               <SectionHeader
                 title="User Development-Goal Input"
-                description="Capture workflow requirements and boundaries for future MCP recommendations."
+                description="Capture workflow requirements and boundaries that guide AI requirement analysis and MCP recommendations."
                 badge={<Badge tone="info">Persisted Goal</Badge>}
               />
 
@@ -464,15 +569,8 @@ export function ProjectWorkspacePage(): ReactElement {
                 onSubmit={(e) => void handleSaveGoal(e)}
               >
                 {goalError ? (
-                  <div
-                    className="callout"
-                    role="alert"
-                    style={{
-                      backgroundColor: 'var(--status-danger-bg)',
-                      borderColor: 'var(--status-danger-border)',
-                      color: 'var(--status-danger-text)',
-                    }}
-                  >
+                  <div className="callout ai-callout-danger" role="alert">
+                    <InfoIcon size={16} />
                     <span>{goalError}</span>
                   </div>
                 ) : null}
@@ -536,7 +634,6 @@ export function ProjectWorkspacePage(): ReactElement {
             </Card>
           </div>
 
-          {/* Phase 4: Live AI Requirement Analysis */}
           <RequirementAnalysisPanel
             projectId={activeProject.id}
             defaultPrompt={
@@ -550,7 +647,6 @@ export function ProjectWorkspacePage(): ReactElement {
             }}
           />
 
-          {/* Phase 5: Live MCP Server Discovery & Recommendations */}
           <RecommendationsPanel
             projectId={activeProject.id}
             analysisRevision={analysisRevision}
@@ -562,27 +658,29 @@ export function ProjectWorkspacePage(): ReactElement {
               void refreshAll();
             }}
           />
-
-          {/* Phase 6: Setup Plans & Approval Interface */}
-          <SetupPlansPanel
-            projectId={activeProject.id}
-            selectedServers={selectedServers}
-            onClearSelection={() => setSelectedServerIds([])}
-            onPlansChanged={() => {
-              setPlanRevision((rev) => rev + 1);
-              void refreshActivity();
-            }}
-          />
-
-          {/* Phase 7: Local Execution & Agent Status */}
-          <ExecutionPanel
-            projectId={activeProject.id}
-            planRevision={planRevision}
-            onExecutionChanged={() => {
-              void refreshActivity();
-            }}
-          />
         </>
+      ) : view === 'setup-plans' ? (
+        <SetupPlansPanel
+          projectId={activeProject.id}
+          selectedServers={selectedServers}
+          onClearSelection={clearSelection}
+          onRemoveServer={removeServer}
+          onOpenExecution={() => navigate('execution')}
+          onPlansChanged={() => {
+            setPlanRevision((rev) => rev + 1);
+            void refreshActivity();
+          }}
+        />
+      ) : view === 'execution' ? (
+        <ExecutionPanel
+          projectId={activeProject.id}
+          planRevision={planRevision}
+          onExecutionChanged={() => {
+            void refreshActivity();
+          }}
+        />
+      ) : (
+        <OrchestrationView />
       )}
 
       <NewProjectModal

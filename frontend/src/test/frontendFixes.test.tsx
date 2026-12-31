@@ -61,8 +61,36 @@ function createMockAppState(overrides: Partial<AppStateContextValue> = {}): AppS
   };
 }
 
+const mockDraftControls = {
+  selectedServers: [],
+  selectedServerIds: [],
+  addServer: vi.fn(),
+  removeServer: vi.fn(),
+  toggleServer: vi.fn(),
+  clearSelection: vi.fn(),
+};
+
+const mockProjectInsights = {
+  agentsStatus: null,
+  jobs: [],
+  plans: [],
+  recommendations: null,
+  agentsLoading: false,
+  jobsLoading: false,
+  plansLoading: false,
+  recommendationsLoading: false,
+  agentsError: null,
+  jobsError: null,
+  plansError: null,
+  recommendationsError: null,
+  isAnyLoading: false,
+  refresh: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+};
+
 vi.mock('../hooks', () => ({
   useAppState: () => mockAppState,
+  useProjectInsights: () => mockProjectInsights,
+  useSetupPlanDraft: () => mockDraftControls,
 }));
 
 vi.mock('../services', async (importOriginal) => {
