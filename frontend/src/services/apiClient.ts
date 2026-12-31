@@ -192,6 +192,23 @@ export async function apiRequest<T>(
 
 export function getErrorMessage(error: unknown, fallback = 'An unexpected error occurred.'): string {
   if (error instanceof ApiError) {
+    if (error.code === 'validation_error' && Array.isArray(error.details) && error.details.length > 0) {
+      const formatted = error.details
+        .map((item) => {
+          if (!item || typeof item !== 'object') return null;
+          const record = item as { loc?: unknown; msg?: unknown };
+          const locParts = Array.isArray(record.loc)
+            ? record.loc.filter((part) => part !== 'body').map(String)
+            : [];
+          const msg = typeof record.msg === 'string' ? record.msg.trim() : '';
+          if (!msg) return null;
+          return locParts.length > 0 ? `${locParts.join('.')}: ${msg}` : msg;
+        })
+        .filter((entry): entry is string => Boolean(entry));
+      if (formatted.length > 0) {
+        return `${error.message} (${formatted.join('; ')})`;
+      }
+    }
     return error.message;
   }
   if (error instanceof Error && error.message.trim()) {

@@ -113,6 +113,18 @@ class ProjectAnalyzeRequest(BaseModel):
     provider: AnalysisProviderName | None = None
     model: str | None = Field(default=None, max_length=160)
 
+    @field_validator("provider", mode="before")
+    @classmethod
+    def _normalize_provider(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            stripped = value.strip().lower()
+            if not stripped:
+                return None
+            if stripped == "groq":
+                return "openai"
+            return stripped
+        return value
+
     @field_validator("model", mode="before")
     @classmethod
     def _blank_model_to_none(cls, value: Any) -> Any:

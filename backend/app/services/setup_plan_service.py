@@ -6,9 +6,8 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from app.db.session import Session
-
 from app.core.errors import AppError, ConflictError
+from app.db.session import Session
 from app.models.entities import MCPServer
 from app.modules.setup_planning.planner import SetupPlanBuilder
 from app.modules.setup_planning.schemas import ApprovalHistoryEntry

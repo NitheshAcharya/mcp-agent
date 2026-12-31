@@ -8,9 +8,8 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from app.db.session import Session
-
 from app.core.errors import AppError, BadRequestError
+from app.db.session import Session
 from app.models.entities import CONNECTION_STATUSES, Installation, MCPServer, SetupPlan
 from app.modules.setup_planning.metadata_researcher import SetupMetadataResearcher
 from app.schemas.mcp_health import (

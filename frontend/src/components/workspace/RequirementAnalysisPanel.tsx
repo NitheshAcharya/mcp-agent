@@ -83,6 +83,7 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   provider_timeout: 'Provider Request Timed Out',
   model_not_found: 'Model Not Found',
   malformed_model_response: 'Invalid AI Response Format',
+  validation_error: 'Invalid Analysis Request',
   database_not_configured: 'Database Not Configured',
   database_unavailable: 'Database Unavailable',
   timeout: 'Request Timed Out',
@@ -460,8 +461,35 @@ export function RequirementAnalysisPanel({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isAnalyzing) {
+      return;
+    }
     const trimmedPrompt = promptDraft.trim();
-    if (!trimmedPrompt || !selectedProviderReady || !selectedProvider) {
+    if (!trimmedPrompt) {
+      setAnalysisError({
+        heading: 'Invalid Analysis Request',
+        message: 'Please enter a development goal or requirement before running analysis.',
+        code: 'validation_error',
+      });
+      return;
+    }
+    if (trimmedPrompt.length > 4000) {
+      setAnalysisError({
+        heading: 'Invalid Analysis Request',
+        message: `Requirement prompt is too long (${trimmedPrompt.length} characters). Maximum allowed is 4000 characters.`,
+        code: 'validation_error',
+      });
+      return;
+    }
+    if (!projectId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId)) {
+      setAnalysisError({
+        heading: 'Project Session Not Ready',
+        message: 'Select or create a valid project workspace before running analysis.',
+        code: 'validation_error',
+      });
+      return;
+    }
+    if (!selectedProviderReady || !selectedProvider) {
       return;
     }
 

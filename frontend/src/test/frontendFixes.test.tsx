@@ -7,7 +7,7 @@ import type { AppStateContextValue } from '../hooks';
 import { IntegrationsPage } from '../pages/IntegrationsPage';
 import { McpDiscoverPage } from '../pages/McpDiscoverPage';
 import { SettingsPage } from '../pages/SettingsPage';
-import { DEFAULT_APP_SETTINGS } from '../services';
+import { DEFAULT_APP_SETTINGS, ApiError, getErrorMessage } from '../services';
 import type { AgentsStatusResponse } from '../types';
 
 const mockRefreshAll = vi.fn<() => Promise<void>>();
@@ -245,5 +245,17 @@ describe('Page heading hierarchy and key UI elements', () => {
         null,
       ).kind,
     ).toBe('online');
+  });
+
+  it('getErrorMessage formats backend 422 validation_error details cleanly', () => {
+    const err = new ApiError(
+      'Request validation failed.',
+      422,
+      'validation_error',
+      [{ loc: ['body', 'prompt'], msg: 'String should have at least 1 character', type: 'string_too_short' }],
+    );
+    expect(getErrorMessage(err)).toBe(
+      'Request validation failed. (prompt: String should have at least 1 character)',
+    );
   });
 });

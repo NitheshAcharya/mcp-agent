@@ -6,7 +6,7 @@ import uuid
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from threading import RLock
-from typing import Any
+from typing import Any, Self
 
 from app.models.entities import (
     ActivityLog,
@@ -224,8 +224,8 @@ class MemorySession:
     def close(self) -> None:
         return None
 
-    def __enter__(self) -> MemorySession:
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *_args: Any) -> None:
+    def __exit__(self, *_args: object) -> None:
         return None

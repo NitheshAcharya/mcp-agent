@@ -8,11 +8,10 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from app.db.session import Session
-
 from app.ai.schemas.analysis import ProjectAnalysisRead, ProjectAnalyzeRequest
 from app.ai.services.analysis_service import AnalysisService
 from app.core.errors import AppError, BadRequestError
+from app.db.session import Session
 from app.models.entities import SetupPlan
 from app.schemas.discovery import DiscoverProjectRequest
 from app.schemas.execution import CreateExecutionJobRequest

@@ -5,8 +5,6 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 
-from app.db.session import Session
-
 from app.ai.analyzer.requirement_analyzer import RequirementAnalyzer
 from app.ai.analyzer.validator import AnalysisValidationError
 from app.ai.providers import registry
@@ -20,6 +18,7 @@ from app.ai.schemas.providers import (
     ProviderModelRead,
 )
 from app.core.errors import BadRequestError, MalformedModelResponseError
+from app.db.session import Session
 from app.models.entities import ProjectAnalysis
 from app.services import repositories
 

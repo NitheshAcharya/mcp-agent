@@ -13,10 +13,9 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from app.db.session import Session
-
 from app.ai.providers import AIProvider, get_provider
 from app.core.errors import AppError, ConflictError
+from app.db.session import Session
 from app.models.entities import AgentTaskRun, AgentTaskStep
 from app.orchestration.permissions import compute_approval_hash
 from app.orchestration.planner import TaskPlanner

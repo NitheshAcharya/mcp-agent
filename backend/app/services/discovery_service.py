@@ -7,14 +7,13 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from app.db.session import Session
-
 from app.core.errors import (
     BadRequestError,
     MalformedRegistryResponseError,
     RegistryTimeoutError,
     RegistryUnavailableError,
 )
+from app.db.session import Session
 from app.models.entities import MCPServer
 from app.modules.mcp_discovery.registry_client import MCPRegistryClient
 from app.modules.recommendations.matcher import RecommendationEngine

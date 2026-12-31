@@ -89,3 +89,32 @@ def test_unauthorized_local_agent_connection_rejected(
 
     with pytest.raises(WebSocketDisconnect), client.websocket_connect("/api/v1/agents/ws"):
         pass
+
+
+def test_analyze_request_normalizes_blank_and_alias_provider(client: TestClient) -> None:
+    from app.ai.schemas.analysis import ProjectAnalyzeRequest
+
+    req_blank = ProjectAnalyzeRequest(prompt="Build a dashboard", provider="", model="  ")
+    assert req_blank.provider is None
+    assert req_blank.model is None
+
+    req_groq = ProjectAnalyzeRequest(prompt="Build a dashboard", provider="GROQ")
+    assert req_groq.provider == "openai"
+
+    create_res = client.post(
+        "/api/v1/projects",
+        json={"name": "Analyze 422 Check"},
+    )
+    assert create_res.status_code == 201
+    project_id = create_res.json()["id"]
+
+    # Empty prompt still returns structured 422 validation_error with details
+    bad_res = client.post(
+        f"/api/v1/projects/{project_id}/analyze",
+        json={"prompt": "   "},
+    )
+    assert bad_res.status_code == 422
+    body = bad_res.json()
+    assert body["error"]["code"] == "validation_error"
+    assert isinstance(body["error"]["details"], list) and len(body["error"]["details"]) >= 1
+
