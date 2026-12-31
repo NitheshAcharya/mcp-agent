@@ -76,6 +76,35 @@ export function getInstallationStatusMeta(status?: string): StatusMeta {
   }
 }
 
+export function getConnectionStatusMeta(status?: string): StatusMeta {
+  switch ((status ?? '').toLowerCase()) {
+    case 'connected':
+      return { value: 'connected', label: 'Connected', tone: 'success' };
+    case 'unhealthy':
+      return { value: 'unhealthy', label: 'Unhealthy', tone: 'warning' };
+    case 'disconnected':
+    default:
+      return { value: 'disconnected', label: 'Disconnected', tone: 'neutral' };
+  }
+}
+
+export function getToolDiscoveryStatusMeta(status?: string): StatusMeta {
+  switch ((status ?? '').toLowerCase()) {
+    case 'discovered':
+      return { value: 'discovered', label: 'Discovered', tone: 'success' };
+    case 'stale':
+      return { value: 'stale', label: 'Stale', tone: 'warning' };
+    case 'unavailable':
+      return { value: 'unavailable', label: 'Unavailable', tone: 'danger' };
+    default:
+      return {
+        value: status || 'unknown',
+        label: status || 'Unknown',
+        tone: 'neutral',
+      };
+  }
+}
+
 export function getCategoryTone(category: string): BadgeTone {
   switch ((category ?? '').toLowerCase()) {
     case 'development':

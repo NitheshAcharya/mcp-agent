@@ -3,6 +3,7 @@ import { useAppState } from '../../hooks';
 import type { AppRoute } from '../../types';
 import {
   ActivityIcon,
+  BoltIcon,
   ChevronRightIcon,
   CloseIcon,
   DashboardIcon,
@@ -24,6 +25,7 @@ const ROUTE_ICONS: Record<AppRoute, ComponentType<IconProps>> = {
   'setup-plans': LayersIcon,
   execution: ActivityIcon,
   orchestration: FlowIcon,
+  agent: BoltIcon,
   integrations: IntegrationsIcon,
   settings: SettingsIcon,
 };

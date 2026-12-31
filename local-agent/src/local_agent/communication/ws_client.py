@@ -23,9 +23,19 @@ logger = logging.getLogger(__name__)
 ReportUpdateFn = Callable[..., Awaitable[None]]
 IsCancelledFn = Callable[[], bool]
 JobHandler = Callable[[dict[str, Any], ReportUpdateFn, IsCancelledFn], Awaitable[dict[str, Any] | None]]
+RpcHandler = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any] | None]]
 CapabilitiesProvider = Callable[[], dict[str, Any]]
 ConnectFn = Callable[..., Any]
 ExtraSecretsProvider = Callable[[], Sequence[str]]
+
+_RPC_RESULT_TYPE_MAP: dict[str, str] = {
+    "mcp_health_check": "mcp_health_result",
+    "mcp_reconnect": "mcp_health_result",
+    "mcp_credential_set": "mcp_credential_result",
+    "mcp_credential_check": "mcp_credential_result",
+    "mcp_discover_tools": "mcp_tools_result",
+    "mcp_call_tool": "mcp_tool_call_result",
+}
 
 
 class AgentWebSocketClient:
@@ -41,16 +51,19 @@ class AgentWebSocketClient:
         capabilities_provider: CapabilitiesProvider | None = None,
         connect_fn: ConnectFn | None = None,
         extra_secrets_provider: ExtraSecretsProvider | None = None,
+        rpc_handler: RpcHandler | None = None,
     ) -> None:
         self.settings = settings
         self._job_handler = job_handler
         self._capabilities_provider = capabilities_provider
         self._connect_fn: ConnectFn = connect_fn or ws_connect
         self._extra_secrets_provider = extra_secrets_provider
+        self._rpc_handler = rpc_handler
 
         self._stop_event = asyncio.Event()
         self._send_lock = asyncio.Lock()
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
+        self._rpc_tasks: set[asyncio.Task[None]] = set()
         self._cancel_events: dict[str, threading.Event] = {}
         self._heartbeat_task: asyncio.Task[None] | None = None
         self._current_ws: Any | None = None
@@ -100,6 +113,13 @@ class AgentWebSocketClient:
                     safe_error,
                 )
                 return False
+
+    async def emit_event(self, payload: dict[str, Any]) -> bool:
+        """Emit an unsolicited outbound event if the WebSocket session is active."""
+        ws = self._current_ws
+        if ws is None or self._stop_event.is_set():
+            return False
+        return await self._send_json(ws, payload)
 
     async def _heartbeat_loop(self, ws: Any) -> None:
         interval = max(1.0, float(self.settings.heartbeat_interval_seconds))
@@ -153,7 +173,56 @@ class AgentWebSocketClient:
             await self._handle_cancel_job(ws, message)
             return
 
+        if isinstance(msg_type, str) and msg_type in _RPC_RESULT_TYPE_MAP:
+            self._dispatch_rpc(ws, msg_type, message)
+            return
+
         logger.debug("Ignoring unrecognized backend message type=%r", msg_type)
+
+    def _dispatch_rpc(self, ws: Any, msg_type: str, message: dict[str, Any]) -> None:
+        if self._rpc_handler is None:
+            logger.warning("Received %s RPC but no rpc_handler is configured.", msg_type)
+            return
+        task = asyncio.create_task(
+            self._run_rpc(ws, msg_type, message),
+            name=f"mcp-rpc-{msg_type}",
+        )
+        self._rpc_tasks.add(task)
+        task.add_done_callback(self._rpc_tasks.discard)
+
+    async def _run_rpc(self, ws: Any, msg_type: str, message: dict[str, Any]) -> None:
+        assert self._rpc_handler is not None
+        request_id = message.get("request_id")
+        extra_secrets = self._collect_extra_secrets()
+        raw_secret = message.get("value") if msg_type == "mcp_credential_set" else None
+        if isinstance(raw_secret, str) and raw_secret:
+            extra_secrets.append(raw_secret)
+
+        try:
+            response = await self._rpc_handler(msg_type, message)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - return sanitized RPC error
+            safe_error = redact_secrets(str(exc), extra_secrets=extra_secrets)
+            logger.warning("RPC %s failed: %s", msg_type, safe_error)
+            response = {
+                "type": _RPC_RESULT_TYPE_MAP.get(msg_type, "mcp_rpc_error"),
+                "request_id": request_id,
+                "server_id": message.get("server_id"),
+                "success": False,
+                "error_message": safe_error,
+                "timestamp": datetime.now(UTC).isoformat(),
+            }
+
+        if response is None:
+            return
+
+        if request_id is not None and "request_id" not in response:
+            response["request_id"] = request_id
+
+        target_ws = self._current_ws or ws
+        sanitized_response = redact_payload(response, extra_secrets=extra_secrets)
+        await self._send_json(target_ws, sanitized_response)
 
     async def _handle_execute_job(self, ws: Any, message: dict[str, Any]) -> None:
         nested_job = message.get("job")
@@ -338,6 +407,17 @@ class AgentWebSocketClient:
 
         self._active_tasks.clear()
         self._cancel_events.clear()
+
+        rpc_tasks = list(self._rpc_tasks)
+        for task in rpc_tasks:
+            if not task.done():
+                task.cancel()
+        for task in rpc_tasks:
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        self._rpc_tasks.clear()
 
     def _next_backoff_delay(self, current_delay: float) -> float:
         base = max(0.1, float(self.settings.reconnect_base_delay_seconds))

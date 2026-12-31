@@ -1,8 +1,16 @@
+export {
+  McpCredentialsModal,
+  type McpCredentialsModalProps,
+} from './McpCredentialsModal';
 export { McpServerCard, type McpServerCardProps } from './McpServerCard';
 export {
   McpServerDetailModal,
   type McpServerDetailModalProps,
 } from './McpServerDetailModal';
+export {
+  McpToolsModal,
+  type McpToolsModalProps,
+} from './McpToolsModal';
 export {
   ServerGlyph,
   getServerMonogram,
@@ -14,9 +22,11 @@ export {
   formatMatchScore,
   getCategoryTone,
   getConfigurationStatusMeta,
+  getConnectionStatusMeta,
   getInstallationStatusMeta,
   getRecommendationCompatibilityMeta,
   getRegistrySourceLabel,
+  getToolDiscoveryStatusMeta,
   getVerifiedStatusMeta,
   VERIFIED_STATUS_FILTER_OPTIONS,
   VERIFIED_STATUS_META,

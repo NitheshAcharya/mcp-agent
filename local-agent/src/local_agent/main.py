@@ -10,8 +10,16 @@ import signal
 import sys
 from typing import Any
 
-from local_agent.communication.ws_client import AgentWebSocketClient, JobHandler
+from local_agent.communication.ws_client import AgentWebSocketClient, JobHandler, RpcHandler
+from local_agent.config_management.credentials import (
+    CredentialStore,
+    CredentialStoreError,
+    get_missing_secret_names,
+)
 from local_agent.core.config import Settings, settings
+from local_agent.core.redaction import redact_secrets
+from local_agent.mcp_client_management.lifecycle import MCPConnectionManager
+from local_agent.mcp_client_management.monitor import MCPConnectionMonitor
 
 logger = logging.getLogger(__name__)
 
@@ -130,17 +138,222 @@ def _configure_logging(log_level: str) -> None:
     )
 
 
+def _build_rpc_handler(
+    connection_manager: MCPConnectionManager,
+    credential_store: CredentialStore,
+) -> RpcHandler:
+    """Build the Phase 8 RPC dispatcher for MCP health, reconnect, credentials, and tools."""
+
+    async def _handle_rpc(msg_type: str, message: dict[str, Any]) -> dict[str, Any] | None:
+        request_id = message.get("request_id")
+        server_id = str(message.get("server_id") or "")
+        installation_id = message.get("installation_id")
+        plan_data = message.get("plan_data") if isinstance(message.get("plan_data"), dict) else None
+        user_config = (
+            message.get("user_config") if isinstance(message.get("user_config"), dict) else None
+        )
+        server_meta = (
+            message.get("server_meta")
+            if isinstance(message.get("server_meta"), dict)
+            else (
+                message.get("install_metadata")
+                if isinstance(message.get("install_metadata"), dict)
+                else None
+            )
+        )
+        if server_meta is None and any(
+            k in message for k in ("package_name", "runtime", "transport")
+        ):
+            server_meta = {
+                "package_name": message.get("package_name") or "",
+                "runtime": message.get("runtime") or "",
+                "transport": message.get("transport") or "",
+                "install_metadata": (
+                    message.get("install_metadata")
+                    if isinstance(message.get("install_metadata"), dict)
+                    else {}
+                ),
+            }
+        target_client = message.get("target_client")
+
+        if msg_type == "mcp_health_check":
+            result = await connection_manager.check_health(
+                server_id,
+                installation_id=installation_id,
+                plan_data=plan_data,
+                user_config=user_config,
+                server_meta=server_meta,
+                target_client=target_client,
+                timeout=message.get("timeout"),
+            )
+            return {"type": "mcp_health_result", "request_id": request_id, **result}
+
+        if msg_type == "mcp_reconnect":
+            result = await connection_manager.reconnect(
+                server_id,
+                installation_id=installation_id,
+                plan_data=plan_data,
+                user_config=user_config,
+                server_meta=server_meta,
+                target_client=target_client,
+                timeout=message.get("timeout"),
+            )
+            return {"type": "mcp_health_result", "request_id": request_id, **result}
+
+        if msg_type == "mcp_discover_tools":
+            result = await connection_manager.discover_tools(
+                server_id,
+                installation_id=installation_id,
+                plan_data=plan_data,
+                user_config=user_config,
+                server_meta=server_meta,
+                target_client=target_client,
+                timeout=message.get("timeout"),
+            )
+            return {"type": "mcp_tools_result", "request_id": request_id, **result}
+
+        if msg_type == "mcp_call_tool":
+            tool_name = message.get("tool_name")
+            if not isinstance(tool_name, str) or not tool_name.strip():
+                return {
+                    "type": "mcp_tool_call_result",
+                    "request_id": request_id,
+                    "server_id": server_id,
+                    "tool_name": "",
+                    "success": False,
+                    "is_error": True,
+                    "text_output": "",
+                    "structured_content": {},
+                    "latency_ms": 0.0,
+                    "error_message": "tool_name must be a non-empty string.",
+                }
+            if message.get("approval_verified") is not True:
+                return {
+                    "type": "mcp_tool_call_result",
+                    "request_id": request_id,
+                    "server_id": server_id,
+                    "tool_name": tool_name.strip(),
+                    "success": False,
+                    "is_error": True,
+                    "text_output": "",
+                    "structured_content": {},
+                    "latency_ms": 0.0,
+                    "error_message": "Tool execution rejected: approval_verified must be True.",
+                }
+            raw_timeout = message.get("timeout")
+            effective_timeout = float(raw_timeout) if raw_timeout is not None else 30.0
+            result = await connection_manager.call_tool(
+                server_id,
+                tool_name.strip(),
+                message.get("arguments"),
+                installation_id=installation_id,
+                plan_data=plan_data,
+                user_config=user_config,
+                server_meta=server_meta,
+                target_client=target_client,
+                timeout=effective_timeout,
+            )
+            return {"type": "mcp_tool_call_result", "request_id": request_id, **result}
+
+        if msg_type == "mcp_credential_set":
+            server_key = str(message.get("server_key") or server_id)
+            env_var_name = str(message.get("env_var_name") or "")
+            secret_value = message.get("value")
+            if not isinstance(secret_value, str) or not secret_value.strip():
+                return {
+                    "type": "mcp_credential_result",
+                    "request_id": request_id,
+                    "server_id": server_id,
+                    "env_var_name": env_var_name,
+                    "success": False,
+                    "error_message": "Secret value must be a non-empty string.",
+                }
+            try:
+                credential_store.set_secret(server_key, env_var_name, secret_value)
+                return {
+                    "type": "mcp_credential_result",
+                    "request_id": request_id,
+                    "server_id": server_id,
+                    "env_var_name": env_var_name,
+                    "success": True,
+                    "backend": credential_store.backend_name(),
+                    "error_message": None,
+                }
+            except (CredentialStoreError, ValueError, TypeError) as exc:
+                return {
+                    "type": "mcp_credential_result",
+                    "request_id": request_id,
+                    "server_id": server_id,
+                    "env_var_name": env_var_name,
+                    "success": False,
+                    "backend": credential_store.backend_name(),
+                    "error_message": redact_secrets(str(exc), extra_secrets=[secret_value]),
+                }
+
+        if msg_type == "mcp_credential_check":
+            server_key = str(message.get("server_key") or server_id)
+            raw_reqs = (
+                message.get("requirements")
+                or message.get("env_var_names")
+                or message.get("env_vars")
+            )
+            env_vars = raw_reqs if isinstance(raw_reqs, list) else []
+            statuses = credential_store.check_required_env_vars(server_key, env_vars)
+            missing = get_missing_secret_names(statuses)
+            serialized = [
+                {
+                    "name": s.name,
+                    "present": s.present,
+                    "backend": s.backend,
+                    "required": s.required,
+                }
+                for s in statuses
+            ]
+            return {
+                "type": "mcp_credential_result",
+                "request_id": request_id,
+                "server_id": server_id,
+                "success": True,
+                "keyring_available": credential_store.is_available(),
+                "backend": credential_store.backend_name(),
+                "statuses": serialized,
+                "requirements": serialized,
+                "missing": missing,
+                "error_message": None,
+            }
+
+        return None
+
+    return _handle_rpc
+
+
 async def _run_agent(agent_settings: Settings) -> None:
+    credential_store = CredentialStore()
+    connection_manager = MCPConnectionManager(
+        credential_store=credential_store,
+        connect_timeout_seconds=agent_settings.mcp_connect_timeout_seconds,
+    )
     job_handler = _build_job_handler(agent_settings)
+    rpc_handler = _build_rpc_handler(connection_manager, credential_store)
     client = AgentWebSocketClient(
         settings=agent_settings,
         job_handler=job_handler,
         capabilities_provider=lambda: collect_capabilities(agent_settings),
+        rpc_handler=rpc_handler,
+    )
+    monitor = MCPConnectionMonitor(
+        connection_manager=connection_manager,
+        emit_event=client.emit_event,
+        interval_seconds=agent_settings.mcp_health_check_interval_seconds,
     )
     loop = asyncio.get_running_loop()
     _install_signal_handlers(loop, client)
     logger.info("Starting local agent: %s", agent_settings)
-    await client.run()
+    monitor.start()
+    try:
+        await client.run()
+    finally:
+        await monitor.stop()
 
 
 def main() -> None:

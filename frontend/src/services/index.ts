@@ -1,4 +1,17 @@
 export {
+  ACTIVE_AGENT_TASK_STATUSES,
+  approveAgentTask,
+  cancelAgentTask,
+  createAgentTask,
+  executeAgentTask,
+  getAgentTask,
+  isAgentTaskActive,
+  listProjectAgentTasks,
+  rejectAgentTask,
+  retryAgentTask,
+} from './agentTasksApi';
+
+export {
   analyzeProject,
   getAiHealth,
   getAiModels,
@@ -56,6 +69,16 @@ export {
   upsertProjectIntegration,
   type ListMcpServersParams,
 } from './mcpApi';
+
+export {
+  checkMcpServerHealth,
+  discoverMcpServerTools,
+  getMcpCredentialsStatus,
+  getMcpServerHealth,
+  listMcpServerTools,
+  reconnectMcpServer,
+  updateMcpCredential,
+} from './mcpRuntimeApi';
 
 export {
   createProject,

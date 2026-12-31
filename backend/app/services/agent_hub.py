@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import WebSocket
 
 from app.core.config import settings
+from app.core.errors import AppError
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +31,7 @@ class AgentHub:
 
     def __init__(self) -> None:
         self._connections: dict[str, WebSocket] = {}
+        self._pending_requests: dict[str, tuple[str, asyncio.Future[dict[str, Any]]]] = {}
         self._lock = asyncio.Lock()
 
     async def register(self, agent_id: str, ws: WebSocket) -> None:
@@ -40,11 +43,29 @@ class AgentHub:
     async def disconnect(self, agent_id: str, ws: WebSocket | None = None) -> None:
         """Remove ``agent_id`` if its active connection matches ``ws`` (or unconditionally)."""
         removed = False
+        orphaned_futures: list[asyncio.Future[dict[str, Any]]] = []
         async with self._lock:
             current = self._connections.get(agent_id)
             if current is not None and (ws is None or current is ws):
                 self._connections.pop(agent_id, None)
                 removed = True
+                to_remove = [
+                    req_id
+                    for req_id, (req_agent_id, _) in self._pending_requests.items()
+                    if req_agent_id == agent_id
+                ]
+                for req_id in to_remove:
+                    _, fut = self._pending_requests.pop(req_id)
+                    orphaned_futures.append(fut)
+        for fut in orphaned_futures:
+            if not fut.done():
+                fut.set_exception(
+                    AppError(
+                        "Local agent disconnected before completing the request.",
+                        code="agent_offline",
+                        status_code=503,
+                    )
+                )
         if removed:
             logger.info("Local agent disconnected (agent_id=%s).", agent_id)
 
@@ -100,6 +121,66 @@ class AgentHub:
                 "timestamp": datetime.now(UTC).isoformat(),
             },
         )
+
+    async def request_agent(
+        self,
+        agent_id: str,
+        msg_type: str,
+        payload: dict[str, Any],
+        *,
+        timeout: float = 20.0,
+    ) -> dict[str, Any]:
+        """Send an RPC message to ``agent_id`` and await the correlated response."""
+        request_id = str(uuid.uuid4())
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future[dict[str, Any]] = loop.create_future()
+
+        async with self._lock:
+            if agent_id not in self._connections:
+                raise AppError(
+                    "Local agent is not currently connected.",
+                    code="agent_offline",
+                    status_code=503,
+                )
+            self._pending_requests[request_id] = (agent_id, future)
+
+        message = dict(payload)
+        message["type"] = msg_type
+        message["request_id"] = request_id
+        message.setdefault("timestamp", datetime.now(UTC).isoformat())
+
+        try:
+            sent = await self.send_json(agent_id, message)
+            if not sent:
+                raise AppError(
+                    "Local agent is disconnected or unreachable.",
+                    code="agent_offline",
+                    status_code=503,
+                )
+            return await asyncio.wait_for(future, timeout=timeout)
+        except TimeoutError as exc:
+            raise AppError(
+                f"Local agent timed out waiting for '{msg_type}' response.",
+                code="agent_timeout",
+                status_code=504,
+            ) from exc
+        finally:
+            async with self._lock:
+                self._pending_requests.pop(request_id, None)
+
+    def resolve_request(self, message: dict[str, Any]) -> bool:
+        """Resolve a pending RPC future from an incoming agent response message."""
+        request_id = str(message.get("request_id") or "").strip()
+        if not request_id:
+            return False
+        entry = self._pending_requests.pop(request_id, None)
+        if entry is None:
+            return False
+        _, future = entry
+        if not future.done():
+            future.set_result(dict(message))
+            return True
+        return False
 
 
 agent_hub = AgentHub()

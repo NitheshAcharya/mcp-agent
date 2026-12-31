@@ -50,6 +50,13 @@ export const ROUTE_META: Record<AppRoute, RouteMeta> = {
     subtitle: 'See how your project moves from requirement analysis to MCP tools',
     hash: '#/orchestration',
   },
+  agent: {
+    id: 'agent',
+    label: 'AI Agent',
+    title: 'AI Agent Workspace',
+    subtitle: 'Plan, approve, and execute multi-step MCP tool workflows',
+    hash: '#/agent',
+  },
   discover: {
     id: 'discover',
     label: 'MCP Discover',
@@ -87,7 +94,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   {
     id: 'operate',
     label: 'Operate',
-    routes: ['execution', 'orchestration', 'integrations'],
+    routes: ['agent', 'execution', 'orchestration', 'integrations'],
   },
   {
     id: 'system',

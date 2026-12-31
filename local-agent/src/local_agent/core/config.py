@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     reconnect_base_delay_seconds: float = 2.0
     reconnect_max_delay_seconds: float = 30.0
     execution_timeout_seconds: float = 120.0
+    mcp_health_check_interval_seconds: float = 60.0
+    mcp_connect_timeout_seconds: float = 15.0
 
     install_base_dir: str = ""
     config_backup_dir: str = ""

@@ -8,7 +8,7 @@ from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
@@ -22,6 +22,11 @@ from app.core.errors import (
     ResourceNotFoundError,
 )
 from app.models.entities import (
+    AGENT_TASK_RUN_STATUSES,
+    AGENT_TASK_STEP_STATUSES,
+    AGENT_TASK_STEP_TYPES,
+    APPROVAL_STATUSES,
+    CONNECTION_STATUSES,
     JOB_STATUSES,
     LOCAL_AGENT_STATUSES,
     MCP_CATEGORIES,
@@ -29,18 +34,27 @@ from app.models.entities import (
     MCP_RUNTIMES,
     MCP_TRANSPORTS,
     MCP_VERIFIED_STATUSES,
+    OPERATION_CATEGORIES,
     SETUP_PLAN_STATUSES,
+    TOOL_DISCOVERY_STATUSES,
     ActivityLog,
+    AgentTaskRun,
+    AgentTaskStep,
     ExecutionJob,
     Installation,
     LocalAgent,
+    MCPHealthCheck,
     MCPServer,
+    MCPTool,
     Project,
     ProjectAnalysis,
     ProjectIntegration,
     ProjectRecommendation,
     SetupPlan,
 )
+
+if TYPE_CHECKING:
+    from app.orchestration.schemas import DiscoveredToolContext
 
 logger = logging.getLogger(__name__)
 
@@ -1493,3 +1507,644 @@ def list_activity_logs(
 
     with _translate_db_errors(db, "list_activity_logs"):
         return list(db.execute(stmt).scalars().all())
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: MCP Health Checks, Credentials Metadata, and Discovered Tools
+# ---------------------------------------------------------------------------
+
+
+def get_latest_setup_plan_for_server(
+    db: Session,
+    server_id: uuid.UUID | str,
+    *,
+    project_id: uuid.UUID | str | None = None,
+) -> SetupPlan | None:
+    """Return the most recently updated SetupPlan for ``server_id`` (optionally scoped)."""
+    sid = _normalize_uuid(server_id, "server")
+    stmt = (
+        select(SetupPlan)
+        .options(joinedload(SetupPlan.server))
+        .where(SetupPlan.server_id == sid)
+    )
+    if project_id is not None:
+        pid = _normalize_uuid(project_id, "project")
+        stmt = stmt.where(SetupPlan.project_id == pid)
+    stmt = stmt.order_by(SetupPlan.updated_at.desc()).limit(1)
+    with _translate_db_errors(db, "get_latest_setup_plan_for_server"):
+        return db.execute(stmt).scalar_one_or_none()
+
+
+def list_health_checks_for_installation(
+    db: Session,
+    installation_id: uuid.UUID | str,
+    *,
+    limit: int = 20,
+) -> list[MCPHealthCheck]:
+    """Return recent health check probes for an installation ordered newest-first."""
+    iid = _normalize_uuid(installation_id, "installation")
+    stmt = (
+        select(MCPHealthCheck)
+        .where(MCPHealthCheck.installation_id == iid)
+        .order_by(MCPHealthCheck.checked_at.desc())
+        .limit(limit)
+    )
+    with _translate_db_errors(db, "list_health_checks_for_installation"):
+        return list(db.execute(stmt).scalars().all())
+
+
+def record_health_check_result(
+    db: Session,
+    *,
+    installation_id: uuid.UUID | str,
+    agent_id: str | None,
+    connection_status: str,
+    transport: str = "",
+    latency_ms: int | None = None,
+    initialized_ok: bool = False,
+    error_message: str = "",
+    health_message: str | None = None,
+    checked_at: datetime | None = None,
+    project_id: uuid.UUID | str | None = None,
+    server_name: str = "",
+) -> tuple[Installation, MCPHealthCheck]:
+    """Persist an MCP health check probe, update installation status, and log transitions."""
+    from app.services.execution_service import redact_text
+
+    if connection_status not in CONNECTION_STATUSES:
+        raise BadRequestError(f"Invalid connection status '{connection_status}'.")
+
+    iid = _normalize_uuid(installation_id, "installation")
+    pid = _normalize_uuid(project_id, "project") if project_id is not None else None
+    now = checked_at or datetime.now(UTC)
+
+    safe_error = redact_text(str(error_message or "").strip())[:1000]
+    safe_health_msg = redact_text(
+        str(health_message if health_message is not None else safe_error).strip()
+    )[:1000]
+    if not safe_health_msg:
+        if connection_status == "connected":
+            safe_health_msg = "MCP server initialized and responding."
+        elif connection_status == "unhealthy":
+            safe_health_msg = safe_error or "MCP server failed health probe."
+        else:
+            safe_health_msg = safe_error or "MCP server is disconnected."
+
+    safe_latency: int | None = None
+    if latency_ms is not None and not isinstance(latency_ms, bool):
+        try:
+            safe_latency = max(0, int(latency_ms))
+        except (TypeError, ValueError):
+            safe_latency = None
+
+    with _translate_db_errors(db, "record_health_check_result"):
+        installation = db.execute(
+            select(Installation).where(Installation.id == iid)
+        ).scalar_one_or_none()
+        if installation is None:
+            raise ResourceNotFoundError("Installation not found.")
+
+        previous_status = installation.connection_status
+        installation.connection_status = connection_status
+        installation.health_message = safe_health_msg
+        installation.last_health_check_at = now
+        if connection_status == "connected":
+            installation.last_healthy_at = now
+
+        resolved_agent_id: str | None = None
+        if agent_id and str(agent_id).strip():
+            candidate = str(agent_id).strip()
+            exists = db.execute(
+                select(LocalAgent.id).where(LocalAgent.id == candidate)
+            ).scalar_one_or_none()
+            if exists is not None:
+                resolved_agent_id = candidate
+
+        check = MCPHealthCheck(
+            installation_id=installation.id,
+            agent_id=resolved_agent_id,
+            connection_status=connection_status,
+            transport=str(transport or "").strip()[:64],
+            latency_ms=safe_latency,
+            initialized_ok=bool(initialized_ok),
+            error_message=safe_error,
+            checked_at=now,
+        )
+        db.add(installation)
+        db.add(check)
+
+        if previous_status != connection_status:
+            event_type = f"mcp_{connection_status}"
+            label = server_name or str(installation.server_id)
+            _record_activity(
+                db,
+                project_id=pid,
+                event_type=event_type,
+                description=(
+                    f"MCP server '{label}' status changed from "
+                    f"'{previous_status}' to '{connection_status}'."
+                ),
+                metadata={
+                    "server_id": str(installation.server_id),
+                    "installation_id": str(installation.id),
+                    "agent_id": resolved_agent_id,
+                    "previous_status": previous_status,
+                    "connection_status": connection_status,
+                    "transport": check.transport,
+                    "latency_ms": safe_latency,
+                    "initialized_ok": bool(initialized_ok),
+                    "error_message": safe_error,
+                },
+            )
+
+        db.commit()
+        db.refresh(installation)
+        db.refresh(check)
+        return installation, check
+
+
+def update_installation_credential_requirements(
+    db: Session,
+    installation_id: uuid.UUID | str,
+    requirements: Sequence[Mapping[str, Any]],
+) -> Installation:
+    """Persist ONLY non-secret credential requirement metadata on the installation."""
+    iid = _normalize_uuid(installation_id, "installation")
+    sanitized: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in requirements:
+        if not isinstance(item, Mapping):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        sanitized.append(
+            {
+                "name": name,
+                "required": bool(item.get("required", True)),
+                "present": bool(item.get("present", False)),
+                "backend": str(item.get("backend") or "keyring").strip() or "keyring",
+            }
+        )
+
+    with _translate_db_errors(db, "update_installation_credential_requirements"):
+        installation = db.execute(
+            select(Installation).where(Installation.id == iid)
+        ).scalar_one_or_none()
+        if installation is None:
+            raise ResourceNotFoundError("Installation not found.")
+        installation.credential_requirements = sanitized
+        db.add(installation)
+        db.commit()
+        db.refresh(installation)
+        return installation
+
+
+def list_server_tools(
+    db: Session,
+    server_id: uuid.UUID | str,
+) -> list[MCPTool]:
+    """List persisted MCP tools for ``server_id`` ordered alphabetically."""
+    sid = _normalize_uuid(server_id, "server")
+    stmt = (
+        select(MCPTool)
+        .where(MCPTool.server_id == sid)
+        .order_by(MCPTool.tool_name.asc())
+    )
+    with _translate_db_errors(db, "list_server_tools"):
+        return list(db.execute(stmt).scalars().all())
+
+
+def mark_server_tools_stale(
+    db: Session,
+    server_id: uuid.UUID | str,
+) -> int:
+    """Mark currently discovered tools for ``server_id`` as ``stale``."""
+    sid = _normalize_uuid(server_id, "server")
+    with _translate_db_errors(db, "mark_server_tools_stale"):
+        tools = list(
+            db.execute(
+                select(MCPTool).where(
+                    MCPTool.server_id == sid,
+                    MCPTool.discovery_status == "discovered",
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for tool in tools:
+            tool.discovery_status = "stale"
+            db.add(tool)
+        if tools:
+            db.commit()
+        return len(tools)
+
+
+def replace_server_tools(
+    db: Session,
+    *,
+    server_id: uuid.UUID | str,
+    installation_id: uuid.UUID | str | None,
+    tools: Sequence[Mapping[str, Any]],
+    synced_at: datetime | None = None,
+    project_id: uuid.UUID | str | None = None,
+    server_name: str = "",
+) -> tuple[Installation | None, list[MCPTool]]:
+    """Replace discovered MCP tools for ``server_id``, update installation count, and log."""
+    from app.services.execution_service import redact_payload, redact_text
+
+    sid = _normalize_uuid(server_id, "server")
+    iid = _normalize_uuid(installation_id, "installation") if installation_id is not None else None
+    pid = _normalize_uuid(project_id, "project") if project_id is not None else None
+    now = synced_at or datetime.now(UTC)
+
+    normalized_tools: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+    for raw_tool in tools:
+        if not isinstance(raw_tool, Mapping):
+            continue
+        tool_name = str(raw_tool.get("name") or raw_tool.get("tool_name") or "").strip()
+        if not tool_name or tool_name in seen_names:
+            continue
+        seen_names.add(tool_name)
+        description = redact_text(str(raw_tool.get("description") or "").strip())[:2000]
+        raw_schema = raw_tool.get("inputSchema") or raw_tool.get("input_schema") or {}
+        if not isinstance(raw_schema, Mapping):
+            raw_schema = {}
+        sanitized_schema = redact_payload(_sanitize_install_metadata(dict(raw_schema)))
+        if not isinstance(sanitized_schema, dict):
+            sanitized_schema = {}
+        status_raw = str(raw_tool.get("discovery_status") or "discovered").strip()
+        discovery_status = (
+            status_raw if status_raw in TOOL_DISCOVERY_STATUSES else "discovered"
+        )
+        normalized_tools.append(
+            {
+                "tool_name": tool_name,
+                "description": description,
+                "input_schema": sanitized_schema,
+                "discovery_status": discovery_status,
+            }
+        )
+
+    with _translate_db_errors(db, "replace_server_tools"):
+        db.execute(delete(MCPTool).where(MCPTool.server_id == sid))
+        inserted: list[MCPTool] = []
+        for item in normalized_tools:
+            row = MCPTool(
+                server_id=sid,
+                installation_id=iid,
+                tool_name=item["tool_name"],
+                description=item["description"],
+                input_schema=item["input_schema"],
+                discovery_status=item["discovery_status"],
+                discovered_at=now,
+            )
+            db.add(row)
+            inserted.append(row)
+
+        installation: Installation | None = None
+        if iid is not None:
+            installation = db.execute(
+                select(Installation).where(Installation.id == iid)
+            ).scalar_one_or_none()
+            if installation is not None:
+                installation.tools_count = len(inserted)
+                installation.tools_last_synced_at = now
+                db.add(installation)
+
+        label = server_name or str(sid)
+        _record_activity(
+            db,
+            project_id=pid,
+            event_type="mcp_tools_discovered",
+            description=f"Discovered {len(inserted)} tool(s) for MCP server '{label}'.",
+            metadata={
+                "server_id": str(sid),
+                "installation_id": str(iid) if iid else None,
+                "tools_count": len(inserted),
+                "tool_names": [t["tool_name"] for t in normalized_tools[:50]],
+            },
+        )
+        db.commit()
+        for row in inserted:
+            db.refresh(row)
+        if installation is not None:
+            db.refresh(installation)
+        return installation, inserted
+
+
+# ---------------------------------------------------------------------------
+# Phase 9: AI Task Orchestration
+# ---------------------------------------------------------------------------
+
+_AGENT_TASK_RUN_UPDATE_FIELDS = frozenset(
+    {
+        "status",
+        "provider",
+        "model_name",
+        "plan_summary",
+        "execution_plan",
+        "approval_status",
+        "approved_snapshot_hash",
+        "approval_notes",
+        "approved_at",
+        "rejected_at",
+        "current_step_index",
+        "final_summary",
+        "error_message",
+        "started_at",
+        "completed_at",
+    }
+)
+_AGENT_TASK_STEP_UPDATE_FIELDS = frozenset(
+    {
+        "status",
+        "approval_status",
+        "output_data",
+        "raw_text_output",
+        "error_message",
+        "started_at",
+        "completed_at",
+    }
+)
+
+
+def record_project_activity(
+    db: Session,
+    *,
+    project_id: uuid.UUID | str | None,
+    event_type: str,
+    description: str,
+    metadata: dict[str, Any] | None = None,
+) -> ActivityLog:
+    """Append an activity log entry for a project and commit."""
+    pid = _normalize_uuid(project_id, "project") if project_id is not None else None
+    with _translate_db_errors(db, "record_project_activity"):
+        entry = _record_activity(
+            db,
+            project_id=pid,
+            event_type=event_type,
+            description=description,
+            metadata=metadata,
+        )
+        db.commit()
+        db.refresh(entry)
+        return entry
+
+
+def list_discovered_tools_for_project(
+    db: Session,
+    project_id: uuid.UUID | str,
+) -> list[DiscoveredToolContext]:
+    """Return normalized DiscoveredToolContext rows for all project-linked MCP servers."""
+    from app.orchestration.schemas import DiscoveredToolContext
+
+    pid = _normalize_uuid(project_id, "project")
+    stmt = (
+        select(MCPTool, MCPServer, Installation, ProjectIntegration)
+        .join(MCPServer, MCPTool.server_id == MCPServer.id)
+        .join(Installation, Installation.server_id == MCPServer.id)
+        .join(
+            ProjectIntegration,
+            ProjectIntegration.installation_id == Installation.id,
+        )
+        .where(
+            ProjectIntegration.project_id == pid,
+            MCPTool.discovery_status == "discovered",
+        )
+        .order_by(MCPServer.name.asc(), MCPTool.tool_name.asc())
+    )
+    with _translate_db_errors(db, "list_discovered_tools_for_project"):
+        rows = db.execute(stmt).all()
+
+    seen: set[tuple[str, str]] = set()
+    contexts: list[DiscoveredToolContext] = []
+    for tool, server, installation, integration in rows:
+        key = (str(server.id), tool.tool_name)
+        if key in seen:
+            continue
+        seen.add(key)
+        contexts.append(
+            DiscoveredToolContext(
+                server_id=str(server.id),
+                server_name=server.name,
+                connection_status=installation.connection_status,
+                enabled=bool(integration.enabled),
+                tool_name=tool.tool_name,
+                description=tool.description or "",
+                input_schema=dict(tool.input_schema or {}),
+                permissions=dict(integration.permissions or {}),
+            )
+        )
+    return contexts
+
+
+def get_mcp_tool_schema(
+    db: Session,
+    server_id: uuid.UUID | str | None,
+    tool_name: str,
+) -> dict[str, Any]:
+    """Look up the persisted JSON input_schema for a specific (server_id, tool_name)."""
+    if server_id is None or not tool_name:
+        return {}
+    sid = _normalize_uuid(server_id, "server")
+    stmt = select(MCPTool.input_schema).where(
+        MCPTool.server_id == sid,
+        MCPTool.tool_name == tool_name,
+    )
+    with _translate_db_errors(db, "get_mcp_tool_schema"):
+        schema = db.execute(stmt).scalar_one_or_none()
+    return dict(schema) if isinstance(schema, Mapping) else {}
+
+
+def create_agent_task_run(
+    db: Session,
+    *,
+    project_id: uuid.UUID | str,
+    user_task: str,
+    status: str = "pending",
+    provider: str = "",
+    model_name: str = "",
+    plan_summary: str = "",
+    execution_plan: dict[str, Any] | None = None,
+    approval_status: str = "pending",
+    approved_snapshot_hash: str = "",
+    error_message: str = "",
+    steps: Sequence[Mapping[str, Any]] = (),
+    activity_event: tuple[str, str, dict[str, Any]] | None = None,
+) -> AgentTaskRun:
+    """Persist an AgentTaskRun with its ordered AgentTaskStep rows."""
+    pid = _normalize_uuid(project_id, "project")
+    if status not in AGENT_TASK_RUN_STATUSES:
+        raise BadRequestError(f"Invalid task run status '{status}'.")
+    if approval_status not in APPROVAL_STATUSES:
+        raise BadRequestError(f"Invalid approval status '{approval_status}'.")
+
+    cleaned_task = str(user_task or "").strip()
+    if not cleaned_task:
+        raise BadRequestError("User task cannot be empty.")
+
+    run = AgentTaskRun(
+        project_id=pid,
+        user_task=cleaned_task,
+        status=status,
+        provider=str(provider or "").strip(),
+        model_name=str(model_name or "").strip(),
+        plan_summary=str(plan_summary or "").strip(),
+        execution_plan=dict(execution_plan or {}),
+        approval_status=approval_status,
+        approved_snapshot_hash=str(approved_snapshot_hash or "").strip(),
+        error_message=str(error_message or "").strip(),
+    )
+
+    with _translate_db_errors(db, "create_agent_task_run"):
+        db.add(run)
+        db.flush()
+
+        for step_data in steps:
+            step_type = str(step_data.get("step_type") or "tool_call")
+            if step_type not in AGENT_TASK_STEP_TYPES:
+                raise BadRequestError(f"Invalid step_type '{step_type}'.")
+            op_cat = str(step_data.get("operation_category") or "uncertain")
+            if op_cat not in OPERATION_CATEGORIES:
+                raise BadRequestError(f"Invalid operation_category '{op_cat}'.")
+            step_approval = str(step_data.get("approval_status") or "pending")
+            if step_approval not in APPROVAL_STATUSES:
+                raise BadRequestError(f"Invalid step approval_status '{step_approval}'.")
+            step_status = str(step_data.get("status") or "pending")
+            if step_status not in AGENT_TASK_STEP_STATUSES:
+                raise BadRequestError(f"Invalid step status '{step_status}'.")
+
+            raw_server_id = step_data.get("server_id")
+            sid = _normalize_uuid(raw_server_id, "server") if raw_server_id else None
+
+            step_row = AgentTaskStep(
+                run_id=run.id,
+                step_index=int(step_data["step_index"]),
+                title=str(step_data.get("title") or "Step").strip() or "Step",
+                step_type=step_type,
+                server_id=sid,
+                tool_name=str(step_data.get("tool_name") or "").strip(),
+                arguments=dict(step_data.get("arguments") or {}),
+                depends_on=[int(dep) for dep in (step_data.get("depends_on") or [])],
+                operation_category=op_cat,
+                requires_approval=bool(step_data.get("requires_approval", True)),
+                approval_status=step_approval,
+                selection_reason=str(step_data.get("selection_reason") or "").strip(),
+                expected_effect=str(step_data.get("expected_effect") or "").strip(),
+                status=step_status,
+            )
+            db.add(step_row)
+
+        if activity_event is not None:
+            event_type, description, metadata = activity_event
+            _record_activity(
+                db,
+                project_id=pid,
+                event_type=event_type,
+                description=description,
+                metadata=metadata,
+            )
+
+        db.commit()
+
+    return get_agent_task_run(db, run.id)
+
+
+def get_agent_task_run(
+    db: Session,
+    run_id: uuid.UUID | str,
+) -> AgentTaskRun:
+    """Fetch an AgentTaskRun with its steps and step servers eager-loaded."""
+    rid = _normalize_uuid(run_id, "agent task run")
+    stmt = (
+        select(AgentTaskRun)
+        .options(joinedload(AgentTaskRun.steps).joinedload(AgentTaskStep.server))
+        .where(AgentTaskRun.id == rid)
+    )
+    with _translate_db_errors(db, "get_agent_task_run"):
+        run = db.execute(stmt).unique().scalar_one_or_none()
+    if run is None:
+        raise ResourceNotFoundError("Agent task run not found.")
+    return run
+
+
+def list_agent_task_runs(
+    db: Session,
+    project_id: uuid.UUID | str,
+    *,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[AgentTaskRun]:
+    """List AgentTaskRun records for a project, newest first, with eager-loaded steps."""
+    pid = _normalize_uuid(project_id, "project")
+    stmt = (
+        select(AgentTaskRun)
+        .options(joinedload(AgentTaskRun.steps).joinedload(AgentTaskStep.server))
+        .where(AgentTaskRun.project_id == pid)
+        .order_by(AgentTaskRun.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    with _translate_db_errors(db, "list_agent_task_runs"):
+        return list(db.execute(stmt).unique().scalars().all())
+
+
+def update_agent_task_run(
+    db: Session,
+    run_id: uuid.UUID | str,
+    **fields: Any,
+) -> AgentTaskRun:
+    """Update allowed fields on an AgentTaskRun and return the refreshed run."""
+    rid = _normalize_uuid(run_id, "agent task run")
+    if "status" in fields and fields["status"] not in AGENT_TASK_RUN_STATUSES:
+        raise BadRequestError(f"Invalid task run status '{fields['status']}'.")
+    if "approval_status" in fields and fields["approval_status"] not in APPROVAL_STATUSES:
+        raise BadRequestError(f"Invalid approval status '{fields['approval_status']}'.")
+
+    with _translate_db_errors(db, "update_agent_task_run"):
+        run = db.execute(
+            select(AgentTaskRun).where(AgentTaskRun.id == rid)
+        ).scalar_one_or_none()
+        if run is None:
+            raise ResourceNotFoundError("Agent task run not found.")
+
+        for key, value in fields.items():
+            if key in _AGENT_TASK_RUN_UPDATE_FIELDS:
+                setattr(run, key, value)
+
+        db.add(run)
+        db.commit()
+
+    return get_agent_task_run(db, rid)
+
+
+def update_agent_task_step(
+    db: Session,
+    step_id: uuid.UUID | str,
+    **fields: Any,
+) -> AgentTaskStep:
+    """Update allowed fields on an AgentTaskStep."""
+    sid = _normalize_uuid(step_id, "agent task step")
+    if "status" in fields and fields["status"] not in AGENT_TASK_STEP_STATUSES:
+        raise BadRequestError(f"Invalid step status '{fields['status']}'.")
+    if "approval_status" in fields and fields["approval_status"] not in APPROVAL_STATUSES:
+        raise BadRequestError(f"Invalid step approval status '{fields['approval_status']}'.")
+
+    with _translate_db_errors(db, "update_agent_task_step"):
+        step = db.execute(
+            select(AgentTaskStep).where(AgentTaskStep.id == sid)
+        ).scalar_one_or_none()
+        if step is None:
+            raise ResourceNotFoundError("Agent task step not found.")
+
+        for key, value in fields.items():
+            if key in _AGENT_TASK_STEP_UPDATE_FIELDS:
+                setattr(step, key, value)
+
+        db.add(step)
+        db.commit()
+        db.refresh(step)
+        return step

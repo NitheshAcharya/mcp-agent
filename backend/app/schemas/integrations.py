@@ -21,6 +21,13 @@ class InstallationSummaryRead(BaseModel):
     server_id: uuid.UUID
     installation_status: str
     installed_version: str | None = None
+    connection_status: str = "disconnected"
+    health_message: str = ""
+    last_health_check_at: datetime | None = None
+    last_healthy_at: datetime | None = None
+    tools_count: int = 0
+    tools_last_synced_at: datetime | None = None
+    credential_requirements: list[dict[str, Any]] = Field(default_factory=list)
     server: McpServerRead
 
 

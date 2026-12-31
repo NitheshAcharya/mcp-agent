@@ -1,3 +1,8 @@
+import type {
+  McpConnectionStatus,
+  McpCredentialRequirement,
+} from './mcpRuntime';
+
 export type ProjectType =
   | 'general'
   | 'web_app'
@@ -92,6 +97,13 @@ export interface InstallationSummaryApi {
   server_id: string;
   installation_status: string;
   installed_version: string | null;
+  connection_status?: McpConnectionStatus | string;
+  health_message?: string | null;
+  last_health_check_at?: string | null;
+  last_healthy_at?: string | null;
+  tools_count?: number;
+  tools_last_synced_at?: string | null;
+  credential_requirements?: McpCredentialRequirement[];
   server: McpServerApi;
 }
 

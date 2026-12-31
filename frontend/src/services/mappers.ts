@@ -77,6 +77,20 @@ export function mapMcpServerApi(
     configurationStatus: integration?.configuration_status,
     permissions: integration?.permissions,
     integrationUpdatedAt: integration?.updated_at,
+    connectionStatus: integration?.installation?.connection_status,
+    healthMessage: integration?.installation?.health_message ?? null,
+    lastHealthCheckAt: integration?.installation?.last_health_check_at ?? null,
+    lastHealthyAt: integration?.installation?.last_healthy_at ?? null,
+    toolsCount:
+      typeof integration?.installation?.tools_count === 'number'
+        ? integration.installation.tools_count
+        : undefined,
+    toolsLastSyncedAt: integration?.installation?.tools_last_synced_at ?? null,
+    credentialRequirements: Array.isArray(
+      integration?.installation?.credential_requirements,
+    )
+      ? integration.installation.credential_requirements
+      : undefined,
   };
 }
 

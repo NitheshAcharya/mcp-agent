@@ -1,4 +1,16 @@
 export type {
+  AgentTaskDecisionPayload,
+  CreateAgentTaskPayload,
+  ExecutionPlanMeta,
+  OperationCategory,
+  TaskApprovalStatus,
+  TaskRun,
+  TaskRunStatus,
+  TaskStep,
+  TaskStepStatus,
+} from './agentTasks';
+
+export type {
   AiHealthResponse,
   AiModelsResponse,
   AiProviderId,
@@ -77,6 +89,20 @@ export type {
   LocalAgentStatus,
   TargetMcpClient,
 } from './execution';
+
+export type {
+  McpConnectionStatus,
+  McpCredentialRequirement,
+  McpCredentialsStatusResponse,
+  McpDiscoveredTool,
+  McpHealthCheckPayload,
+  McpHealthHistoryItem,
+  McpServerHealthResponse,
+  McpToolDiscoverPayload,
+  McpToolDiscoveryStatus,
+  McpToolsListResponse,
+  UpdateMcpCredentialPayload,
+} from './mcpRuntime';
 
 export type {
   ActivityItem,

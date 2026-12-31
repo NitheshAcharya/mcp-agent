@@ -76,6 +76,8 @@ JOB_STATUSES = (
     "succeeded",
 )
 LOCAL_AGENT_STATUSES = ("online", "offline", "busy")
+CONNECTION_STATUSES = ("connected", "disconnected", "unhealthy")
+TOOL_DISCOVERY_STATUSES = ("discovered", "stale", "unavailable")
 APPROVAL_STATUSES = ("not_required", "pending", "approved", "rejected")
 SETUP_PLAN_STATUSES = (
     "draft",
@@ -86,6 +88,26 @@ SETUP_PLAN_STATUSES = (
 )
 SETUP_COMPLEXITIES = ("low", "medium", "high")
 INSTALLATION_METHODS = ("npm", "pypi", "docker", "remote", "unknown")
+AGENT_TASK_RUN_STATUSES = (
+    "pending",
+    "planning",
+    "awaiting_approval",
+    "running",
+    "completed",
+    "failed",
+    "cancelled",
+)
+AGENT_TASK_STEP_STATUSES = (
+    "pending",
+    "awaiting_approval",
+    "running",
+    "completed",
+    "failed",
+    "cancelled",
+    "skipped",
+)
+AGENT_TASK_STEP_TYPES = ("tool_call", "summarize", "noop")
+OPERATION_CATEGORIES = ("read_only", "data_modification", "destructive", "uncertain")
 
 
 def _utcnow() -> datetime:
@@ -184,6 +206,10 @@ class Project(Base):
         passive_deletes=True,
     )
     setup_plans: Mapped[list[SetupPlan]] = relationship(
+        back_populates="project",
+        passive_deletes=True,
+    )
+    agent_tasks: Mapped[list[AgentTaskRun]] = relationship(
         back_populates="project",
         passive_deletes=True,
     )
@@ -333,6 +359,10 @@ class MCPServer(Base):
         back_populates="server",
         passive_deletes=True,
     )
+    tools: Mapped[list[MCPTool]] = relationship(
+        back_populates="server",
+        passive_deletes=True,
+    )
 
 
 class Installation(Base):
@@ -345,6 +375,14 @@ class Installation(Base):
         CheckConstraint(
             f"installation_status IN ({_sql_in(INSTALLATION_STATUSES)})",
             name="ck_installations_status",
+        ),
+        CheckConstraint(
+            f"connection_status IN ({_sql_in(CONNECTION_STATUSES)})",
+            name="ck_installations_connection_status",
+        ),
+        CheckConstraint(
+            "tools_count >= 0",
+            name="ck_installations_tools_count_nonnegative",
         ),
         Index("idx_installations_server_id", "server_id"),
         Index("idx_installations_device_id", "device_id"),
@@ -369,6 +407,42 @@ class Installation(Base):
         server_default="pending",
     )
     installed_version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    connection_status: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="disconnected",
+        server_default="disconnected",
+    )
+    health_message: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default="",
+    )
+    last_health_check_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    last_healthy_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    tools_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+    tools_last_synced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    credential_requirements: Mapped[list[dict[str, Any]]] = mapped_column(
+        PortableJSON,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -385,6 +459,14 @@ class Installation(Base):
 
     server: Mapped[MCPServer] = relationship(back_populates="installations")
     project_integrations: Mapped[list[ProjectIntegration]] = relationship(
+        back_populates="installation",
+        passive_deletes=True,
+    )
+    health_checks: Mapped[list[MCPHealthCheck]] = relationship(
+        back_populates="installation",
+        passive_deletes=True,
+    )
+    tools: Mapped[list[MCPTool]] = relationship(
         back_populates="installation",
         passive_deletes=True,
     )
@@ -941,3 +1023,362 @@ class SetupPlan(Base):
     project: Mapped[Project] = relationship(back_populates="setup_plans")
     server: Mapped[MCPServer] = relationship(back_populates="setup_plans")
     analysis: Mapped[ProjectAnalysis | None] = relationship(back_populates="setup_plans")
+
+
+class MCPHealthCheck(Base):
+    """Append-only history of MCP server connectivity and health check probes."""
+
+    __tablename__ = "mcp_health_checks"
+    __table_args__ = (
+        CheckConstraint(
+            f"connection_status IN ({_sql_in(CONNECTION_STATUSES)})",
+            name="ck_mcp_health_checks_connection_status",
+        ),
+        CheckConstraint(
+            "latency_ms IS NULL OR latency_ms >= 0",
+            name="ck_mcp_health_checks_latency_nonnegative",
+        ),
+        Index(
+            "idx_mcp_health_checks_installation_checked",
+            "installation_id",
+            text("checked_at DESC"),
+        ),
+        Index("idx_mcp_health_checks_connection_status", "connection_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    installation_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("installations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    agent_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey("local_agents.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    connection_status: Mapped[str] = mapped_column(Text, nullable=False)
+    transport: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    initialized_ok: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+    error_message: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    checked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+        server_default=func.now(),
+    )
+
+    installation: Mapped[Installation] = relationship(back_populates="health_checks")
+    agent: Mapped[LocalAgent | None] = relationship("LocalAgent")
+
+
+class MCPTool(Base):
+    """Discovered MCP tool metadata and input JSON schema per server."""
+
+    __tablename__ = "mcp_tools"
+    __table_args__ = (
+        UniqueConstraint("server_id", "tool_name", name="uq_mcp_tools_server_tool"),
+        CheckConstraint("length(trim(tool_name)) > 0", name="ck_mcp_tools_tool_name_nonempty"),
+        CheckConstraint(
+            f"discovery_status IN ({_sql_in(TOOL_DISCOVERY_STATUSES)})",
+            name="ck_mcp_tools_discovery_status",
+        ),
+        Index("idx_mcp_tools_server_id", "server_id"),
+        Index("idx_mcp_tools_installation_id", "installation_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    server_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("mcp_servers.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    installation_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("installations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    tool_name: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    input_schema: Mapped[dict[str, Any]] = mapped_column(
+        PortableJSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    discovery_status: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="discovered",
+        server_default="discovered",
+    )
+    discovered_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+        onupdate=_utcnow,
+        server_default=func.now(),
+    )
+
+    server: Mapped[MCPServer] = relationship(back_populates="tools")
+    installation: Mapped[Installation | None] = relationship(back_populates="tools")
+
+
+class AgentTaskRun(Base):
+    """Multi-step AI orchestration run with approval gating and summary."""
+
+    __tablename__ = "agent_task_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "length(trim(user_task)) > 0",
+            name="ck_agent_task_runs_user_task_nonempty",
+        ),
+        CheckConstraint(
+            f"status IN ({_sql_in(AGENT_TASK_RUN_STATUSES)})",
+            name="ck_agent_task_runs_status",
+        ),
+        CheckConstraint(
+            f"approval_status IN ({_sql_in(APPROVAL_STATUSES)})",
+            name="ck_agent_task_runs_approval_status",
+        ),
+        CheckConstraint(
+            "current_step_index >= 0",
+            name="ck_agent_task_runs_current_step_nonnegative",
+        ),
+        Index(
+            "idx_agent_task_runs_project_created",
+            "project_id",
+            text("created_at DESC"),
+        ),
+        Index("idx_agent_task_runs_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    user_task: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="pending",
+        server_default="pending",
+    )
+    provider: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    model_name: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    plan_summary: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    execution_plan: Mapped[dict[str, Any]] = mapped_column(
+        PortableJSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    approval_status: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="pending",
+        server_default="pending",
+    )
+    approved_snapshot_hash: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default="",
+    )
+    approval_notes: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    current_step_index: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+    final_summary: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    error_message: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+        onupdate=_utcnow,
+        server_default=func.now(),
+    )
+
+    project: Mapped[Project] = relationship(back_populates="agent_tasks")
+    steps: Mapped[list[AgentTaskStep]] = relationship(
+        back_populates="run",
+        order_by="AgentTaskStep.step_index",
+        passive_deletes=True,
+    )
+
+
+class AgentTaskStep(Base):
+    """Single ordered step within an AgentTaskRun."""
+
+    __tablename__ = "agent_task_steps"
+    __table_args__ = (
+        UniqueConstraint("run_id", "step_index", name="uq_agent_task_steps_run_step"),
+        CheckConstraint("step_index >= 1", name="ck_agent_task_steps_step_index_positive"),
+        CheckConstraint(
+            f"step_type IN ({_sql_in(AGENT_TASK_STEP_TYPES)})",
+            name="ck_agent_task_steps_step_type",
+        ),
+        CheckConstraint(
+            f"operation_category IN ({_sql_in(OPERATION_CATEGORIES)})",
+            name="ck_agent_task_steps_operation_category",
+        ),
+        CheckConstraint(
+            f"approval_status IN ({_sql_in(APPROVAL_STATUSES)})",
+            name="ck_agent_task_steps_approval_status",
+        ),
+        CheckConstraint(
+            f"status IN ({_sql_in(AGENT_TASK_STEP_STATUSES)})",
+            name="ck_agent_task_steps_status",
+        ),
+        Index("idx_agent_task_steps_run_step", "run_id", "step_index"),
+        Index("idx_agent_task_steps_server_id", "server_id"),
+        Index("idx_agent_task_steps_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("agent_task_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    step_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    step_type: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="tool_call",
+        server_default="tool_call",
+    )
+    server_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("mcp_servers.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    tool_name: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    arguments: Mapped[dict[str, Any]] = mapped_column(
+        PortableJSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    depends_on: Mapped[list[int]] = mapped_column(
+        PortableJSON,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
+    )
+    operation_category: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="uncertain",
+        server_default="uncertain",
+    )
+    requires_approval: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
+    approval_status: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="pending",
+        server_default="pending",
+    )
+    selection_reason: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default="",
+    )
+    expected_effect: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default="",
+    )
+    status: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="pending",
+        server_default="pending",
+    )
+    output_data: Mapped[dict[str, Any]] = mapped_column(
+        PortableJSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    raw_text_output: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default="",
+    )
+    error_message: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default="",
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+        onupdate=_utcnow,
+        server_default=func.now(),
+    )
+
+    run: Mapped[AgentTaskRun] = relationship(back_populates="steps")
+    server: Mapped[MCPServer | None] = relationship("MCPServer")

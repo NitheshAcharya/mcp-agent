@@ -1,11 +1,11 @@
 -- ============================================================================
--- Universal MCP Agent — Canonical Target Schema (Phase 7)
+-- Universal MCP Agent — Canonical Target Schema (Phase 9)
 -- File:   database/supabase/schemas/schema.sql
 -- Target: Supabase PostgreSQL 15+
 --
 -- This file represents the current complete target schema and mirrors
 -- migrations/0001_initial_schema.sql through
--- migrations/0005_local_agents_execution.sql. For versioned database
+-- migrations/0007_ai_orchestration.sql. For versioned database
 -- deployments, apply files in database/supabase/migrations/ in order.
 -- ============================================================================
 
@@ -132,6 +132,16 @@ CREATE TABLE IF NOT EXISTS public.installations (
             'outdated'
         )),
     installed_version TEXT,
+    connection_status TEXT NOT NULL DEFAULT 'disconnected'
+        CHECK (connection_status IN ('connected', 'disconnected', 'unhealthy')),
+    health_message TEXT NOT NULL DEFAULT '',
+    last_health_check_at TIMESTAMPTZ,
+    last_healthy_at TIMESTAMPTZ,
+    tools_count INTEGER NOT NULL DEFAULT 0
+        CHECK (tools_count >= 0),
+    tools_last_synced_at TIMESTAMPTZ,
+    credential_requirements JSONB NOT NULL DEFAULT '[]'::jsonb
+        CHECK (jsonb_typeof(credential_requirements) = 'array'),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT uq_installations_device_server UNIQUE (device_id, server_id)
@@ -487,3 +497,192 @@ BEGIN
     END IF;
 END;
 $$;
+
+-- ----------------------------------------------------------------------------
+-- 10. mcp_health_checks (Phase 8 — mirrors
+--     migrations/0006_mcp_health_tools_credentials.sql)
+--     Append-only history of MCP server connectivity and health checks.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.mcp_health_checks (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    installation_id UUID NOT NULL
+        REFERENCES public.installations (id) ON DELETE CASCADE,
+    agent_id TEXT
+        REFERENCES public.local_agents (id) ON DELETE SET NULL,
+    connection_status TEXT NOT NULL
+        CHECK (connection_status IN ('connected', 'disconnected', 'unhealthy')),
+    transport TEXT NOT NULL DEFAULT '',
+    latency_ms INTEGER
+        CHECK (latency_ms IS NULL OR latency_ms >= 0),
+    initialized_ok BOOLEAN NOT NULL DEFAULT false,
+    error_message TEXT NOT NULL DEFAULT '',
+    checked_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcp_health_checks_installation_checked
+    ON public.mcp_health_checks (installation_id, checked_at DESC);
+CREATE INDEX IF NOT EXISTS idx_mcp_health_checks_connection_status
+    ON public.mcp_health_checks (connection_status);
+
+ALTER TABLE public.mcp_health_checks ENABLE ROW LEVEL SECURITY;
+
+-- ----------------------------------------------------------------------------
+-- 11. mcp_tools (Phase 8 — mirrors
+--     migrations/0006_mcp_health_tools_credentials.sql)
+--     Discovered MCP tool schemas and discovery status per server.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.mcp_tools (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    server_id UUID NOT NULL
+        REFERENCES public.mcp_servers (id) ON DELETE CASCADE,
+    installation_id UUID
+        REFERENCES public.installations (id) ON DELETE SET NULL,
+    tool_name TEXT NOT NULL
+        CHECK (char_length(btrim(tool_name)) > 0),
+    description TEXT NOT NULL DEFAULT '',
+    input_schema JSONB NOT NULL DEFAULT '{}'::jsonb
+        CHECK (jsonb_typeof(input_schema) = 'object'),
+    discovery_status TEXT NOT NULL DEFAULT 'discovered'
+        CHECK (discovery_status IN ('discovered', 'stale', 'unavailable')),
+    discovered_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_mcp_tools_server_tool UNIQUE (server_id, tool_name)
+);
+
+DROP TRIGGER IF EXISTS trg_mcp_tools_set_updated_at ON public.mcp_tools;
+CREATE TRIGGER trg_mcp_tools_set_updated_at
+    BEFORE UPDATE ON public.mcp_tools
+    FOR EACH ROW
+    EXECUTE FUNCTION public.set_updated_at();
+
+CREATE INDEX IF NOT EXISTS idx_mcp_tools_server_id
+    ON public.mcp_tools (server_id);
+CREATE INDEX IF NOT EXISTS idx_mcp_tools_installation_id
+    ON public.mcp_tools (installation_id);
+
+ALTER TABLE public.mcp_tools ENABLE ROW LEVEL SECURITY;
+
+-- ----------------------------------------------------------------------------
+-- 12. agent_task_runs (Phase 9 — mirrors
+--     migrations/0007_ai_orchestration.sql)
+--     Tracks multi-step AI orchestration runs, approval state, and summaries.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.agent_task_runs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID NOT NULL
+        REFERENCES public.projects (id) ON DELETE CASCADE,
+    user_task TEXT NOT NULL
+        CHECK (char_length(btrim(user_task)) > 0),
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN (
+            'pending',
+            'planning',
+            'awaiting_approval',
+            'running',
+            'completed',
+            'failed',
+            'cancelled'
+        )),
+    provider TEXT NOT NULL DEFAULT '',
+    model_name TEXT NOT NULL DEFAULT '',
+    plan_summary TEXT NOT NULL DEFAULT '',
+    execution_plan JSONB NOT NULL DEFAULT '{}'::jsonb
+        CHECK (jsonb_typeof(execution_plan) = 'object'),
+    approval_status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected')),
+    approved_snapshot_hash TEXT NOT NULL DEFAULT '',
+    approval_notes TEXT NOT NULL DEFAULT '',
+    approved_at TIMESTAMPTZ,
+    rejected_at TIMESTAMPTZ,
+    current_step_index INTEGER NOT NULL DEFAULT 0
+        CHECK (current_step_index >= 0),
+    final_summary TEXT NOT NULL DEFAULT '',
+    error_message TEXT NOT NULL DEFAULT '',
+    started_at TIMESTAMPTZ,
+    completed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+DROP TRIGGER IF EXISTS trg_agent_task_runs_set_updated_at ON public.agent_task_runs;
+CREATE TRIGGER trg_agent_task_runs_set_updated_at
+    BEFORE UPDATE ON public.agent_task_runs
+    FOR EACH ROW
+    EXECUTE FUNCTION public.set_updated_at();
+
+CREATE INDEX IF NOT EXISTS idx_agent_task_runs_project_created
+    ON public.agent_task_runs (project_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_task_runs_status
+    ON public.agent_task_runs (status);
+
+ALTER TABLE public.agent_task_runs ENABLE ROW LEVEL SECURITY;
+
+-- ----------------------------------------------------------------------------
+-- 13. agent_task_steps (Phase 9 — mirrors
+--     migrations/0007_ai_orchestration.sql)
+--     Ordered execution steps for an agent_task_run with per-step approval
+--     and redacted output persistence.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.agent_task_steps (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    run_id UUID NOT NULL
+        REFERENCES public.agent_task_runs (id) ON DELETE CASCADE,
+    step_index INTEGER NOT NULL
+        CHECK (step_index >= 1),
+    title TEXT NOT NULL,
+    step_type TEXT NOT NULL DEFAULT 'tool_call'
+        CHECK (step_type IN ('tool_call', 'summarize', 'noop')),
+    server_id UUID
+        REFERENCES public.mcp_servers (id) ON DELETE SET NULL,
+    tool_name TEXT NOT NULL DEFAULT '',
+    arguments JSONB NOT NULL DEFAULT '{}'::jsonb
+        CHECK (jsonb_typeof(arguments) = 'object'),
+    depends_on JSONB NOT NULL DEFAULT '[]'::jsonb
+        CHECK (jsonb_typeof(depends_on) = 'array'),
+    operation_category TEXT NOT NULL DEFAULT 'uncertain'
+        CHECK (operation_category IN (
+            'read_only',
+            'data_modification',
+            'destructive',
+            'uncertain'
+        )),
+    requires_approval BOOLEAN NOT NULL DEFAULT true,
+    approval_status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected')),
+    selection_reason TEXT NOT NULL DEFAULT '',
+    expected_effect TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN (
+            'pending',
+            'awaiting_approval',
+            'running',
+            'completed',
+            'failed',
+            'cancelled',
+            'skipped'
+        )),
+    output_data JSONB NOT NULL DEFAULT '{}'::jsonb
+        CHECK (jsonb_typeof(output_data) = 'object'),
+    raw_text_output TEXT NOT NULL DEFAULT '',
+    error_message TEXT NOT NULL DEFAULT '',
+    started_at TIMESTAMPTZ,
+    completed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_agent_task_steps_run_step UNIQUE (run_id, step_index)
+);
+
+DROP TRIGGER IF EXISTS trg_agent_task_steps_set_updated_at ON public.agent_task_steps;
+CREATE TRIGGER trg_agent_task_steps_set_updated_at
+    BEFORE UPDATE ON public.agent_task_steps
+    FOR EACH ROW
+    EXECUTE FUNCTION public.set_updated_at();
+
+CREATE INDEX IF NOT EXISTS idx_agent_task_steps_run_step
+    ON public.agent_task_steps (run_id, step_index);
+CREATE INDEX IF NOT EXISTS idx_agent_task_steps_server_id
+    ON public.agent_task_steps (server_id);
+CREATE INDEX IF NOT EXISTS idx_agent_task_steps_status
+    ON public.agent_task_steps (status);
+
+ALTER TABLE public.agent_task_steps ENABLE ROW LEVEL SECURITY;

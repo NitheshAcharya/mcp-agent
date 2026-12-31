@@ -26,6 +26,19 @@ from app.schemas.integrations import (
     ProjectIntegrationUpsert,
 )
 from app.schemas.jobs import ExecutionJobRead
+from app.schemas.mcp_health import (
+    ConnectionStatus,
+    CredentialRequirementStatus,
+    McpCredentialsStatusResponse,
+    McpCredentialUpdateRequest,
+    McpHealthCheckItemRead,
+    McpHealthTriggerRequest,
+    McpServerHealthResponse,
+    McpToolRead,
+    McpToolsDiscoverRequest,
+    McpToolsListResponse,
+    ToolDiscoveryStatus,
+)
 from app.schemas.mcp_servers import McpServerRead
 from app.schemas.projects import (
     ProjectCreate,
@@ -46,7 +59,9 @@ __all__ = [
     "ActivityLogRead",
     "AgentsStatusResponse",
     "ConfigurationStatus",
+    "ConnectionStatus",
     "CreateExecutionJobRequest",
+    "CredentialRequirementStatus",
     "DatabaseHealth",
     "DiscoverProjectRequest",
     "DiscoveryResultResponse",
@@ -61,7 +76,15 @@ __all__ = [
     "LocalAgentRead",
     "LocalAgentStatus",
     "MatchType",
+    "McpCredentialUpdateRequest",
+    "McpCredentialsStatusResponse",
+    "McpHealthCheckItemRead",
+    "McpHealthTriggerRequest",
+    "McpServerHealthResponse",
     "McpServerRead",
+    "McpToolRead",
+    "McpToolsDiscoverRequest",
+    "McpToolsListResponse",
     "PlanDecisionRequest",
     "ProjectCreate",
     "ProjectIntegrationRead",
@@ -75,5 +98,6 @@ __all__ = [
     "RecommendationItemRead",
     "RegenerateSetupPlanRequest",
     "SetupPlanRead",
+    "ToolDiscoveryStatus",
     "UpdateSetupPlanRequest",
 ]

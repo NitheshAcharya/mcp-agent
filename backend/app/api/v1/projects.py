@@ -10,6 +10,7 @@ from app.ai.schemas.analysis import ProjectAnalysisRead, ProjectAnalyzeRequest
 from app.ai.services.analysis_service import AnalysisService, get_analysis_service
 from app.db.session import get_db
 from app.modules.setup_planning.schemas import SetupPlanStatus
+from app.orchestration.schemas import TaskRunRead, TaskSubmissionRequest
 from app.schemas.activity_logs import ActivityLogRead
 from app.schemas.discovery import (
     DiscoverProjectRequest,
@@ -28,6 +29,7 @@ from app.schemas.projects import (
 from app.schemas.setup_plans import GenerateSetupPlansRequest, SetupPlanRead
 from app.services import execution_service, repositories
 from app.services.discovery_service import DiscoveryService, get_discovery_service
+from app.services.orchestration_service import OrchestrationService, get_orchestration_service
 from app.services.setup_plan_service import SetupPlanService, get_setup_plan_service
 
 router = APIRouter()
@@ -35,6 +37,7 @@ router = APIRouter()
 DbSession = Annotated[Session, Depends(get_db)]
 AnalysisServiceDep = Annotated[AnalysisService, Depends(get_analysis_service)]
 DiscoveryServiceDep = Annotated[DiscoveryService, Depends(get_discovery_service)]
+OrchestrationServiceDep = Annotated[OrchestrationService, Depends(get_orchestration_service)]
 SetupPlanServiceDep = Annotated[SetupPlanService, Depends(get_setup_plan_service)]
 
 
@@ -237,3 +240,32 @@ def list_project_execution_jobs(
         offset=offset,
     )
     return [ExecutionJobRead.model_validate(job) for job in jobs]
+
+
+@router.post(
+    "/{project_id}/agent-tasks",
+    response_model=TaskRunRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def submit_project_agent_task(
+    project_id: uuid.UUID,
+    payload: TaskSubmissionRequest,
+    db: DbSession,
+    service: OrchestrationServiceDep,
+) -> TaskRunRead:
+    return service.submit_and_plan(db, project_id, payload)
+
+
+@router.get(
+    "/{project_id}/agent-tasks",
+    response_model=list[TaskRunRead],
+    status_code=status.HTTP_200_OK,
+)
+def list_project_agent_tasks(
+    project_id: uuid.UUID,
+    db: DbSession,
+    service: OrchestrationServiceDep,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> list[TaskRunRead]:
+    return service.list_runs(db, project_id, limit=limit, offset=offset)

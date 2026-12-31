@@ -1,4 +1,8 @@
 import type { ConfigurationStatus, ProjectStatusApi, ProjectType } from './api';
+import type {
+  McpConnectionStatus,
+  McpCredentialRequirement,
+} from './mcpRuntime';
 
 export type WorkspaceView =
   | 'workspace'
@@ -9,6 +13,7 @@ export type WorkspaceView =
 export type AppRoute =
   | 'dashboard'
   | WorkspaceView
+  | 'agent'
   | 'discover'
   | 'integrations'
   | 'settings';
@@ -89,6 +94,14 @@ export interface McpServer {
   configurationStatus?: ConfigurationStatus | string;
   permissions?: Record<string, unknown>;
   integrationUpdatedAt?: string;
+  // Phase 8 runtime health, credentials & tools metadata
+  connectionStatus?: McpConnectionStatus | string;
+  healthMessage?: string | null;
+  lastHealthCheckAt?: string | null;
+  lastHealthyAt?: string | null;
+  toolsCount?: number;
+  toolsLastSyncedAt?: string | null;
+  credentialRequirements?: McpCredentialRequirement[];
 }
 
 export type AiProviderMode = 'local' | 'cloud' | 'hybrid';

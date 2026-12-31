@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { AppShell } from './components/layout';
 import { AppStateProvider, useAppState } from './hooks';
+import { AgentWorkspacePage } from './pages/AgentWorkspacePage';
 import { DashboardPage } from './pages/DashboardPage';
 import { IntegrationsPage } from './pages/IntegrationsPage';
 import { McpDiscoverPage } from './pages/McpDiscoverPage';
@@ -21,6 +22,8 @@ function ActivePageView(): ReactElement {
       return <ProjectWorkspacePage view="execution" />;
     case 'orchestration':
       return <ProjectWorkspacePage view="orchestration" />;
+    case 'agent':
+      return <AgentWorkspacePage />;
     case 'discover':
       return <McpDiscoverPage />;
     case 'integrations':

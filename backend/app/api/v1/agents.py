@@ -14,7 +14,7 @@ from app.core.config import settings
 from app.core.errors import AppError
 from app.db.session import get_db, get_session_factory, is_database_available_for_use
 from app.schemas.execution import AgentsStatusResponse
-from app.services import execution_service, repositories
+from app.services import execution_service, mcp_runtime_service, repositories
 from app.services.agent_hub import agent_hub, verify_agent_token
 
 logger = logging.getLogger(__name__)
@@ -215,6 +215,46 @@ async def agent_websocket_endpoint(websocket: WebSocket) -> None:
                                 "Ignoring job_cancel_ack for job_id=%s (%s).",
                                 job_id,
                                 exc.code,
+                            )
+                continue
+
+            if msg_type in {
+                "mcp_health_result",
+                "mcp_credential_result",
+                "mcp_tools_result",
+                "mcp_tool_call_result",
+            }:
+                if not registered_agent_id:
+                    logger.warning("Ignoring %s before agent registration.", msg_type)
+                    continue
+                if not agent_hub.resolve_request(message):
+                    logger.debug(
+                        "Ignoring unmatched %s from agent_id=%s (request_id=%r).",
+                        msg_type,
+                        registered_agent_id,
+                        message.get("request_id"),
+                    )
+                continue
+
+            if msg_type == "mcp_connection_event":
+                if not registered_agent_id:
+                    logger.warning("Ignoring mcp_connection_event before agent registration.")
+                    continue
+                if is_database_available_for_use():
+                    session_factory = get_session_factory()
+                    with session_factory() as db:
+                        try:
+                            mcp_runtime_service.handle_connection_event(
+                                db,
+                                registered_agent_id,
+                                message,
+                            )
+                        except AppError as exc:
+                            logger.warning(
+                                "Rejected mcp_connection_event from agent_id=%s (%s: %s).",
+                                registered_agent_id,
+                                exc.code,
+                                exc.message,
                             )
                 continue
 

@@ -9,9 +9,12 @@ import {
 import {
   getCategoryTone,
   getConfigurationStatusMeta,
+  getConnectionStatusMeta,
   getInstallationStatusMeta,
   getVerifiedStatusMeta,
+  McpCredentialsModal,
   McpServerDetailModal,
+  McpToolsModal,
   ServerGlyph,
 } from '../components/mcp';
 import '../components/mcp/mcp.css';
@@ -26,20 +29,24 @@ import {
   EmptyState,
   InfoIcon,
   IntegrationsIcon,
+  KeyIcon,
   LayersIcon,
   Modal,
   RefreshIcon,
   SectionHeader,
   ServerIcon,
   Toggle,
+  WrenchIcon,
   type BadgeTone,
 } from '../components/ui';
 import { useAppState } from '../hooks';
 import {
   ApiError,
+  checkMcpServerHealth,
   formatTimestamp,
   getAgentsStatus,
   getErrorMessage,
+  reconnectMcpServer,
 } from '../services';
 import type { AgentsStatusResponse, McpServer } from '../types';
 
@@ -110,9 +117,17 @@ export function IntegrationsPage(): ReactElement {
 
   const [filter, setFilter] = useState<IntegrationFilter>('all');
   const [detailServerId, setDetailServerId] = useState<string | null>(null);
+  const [credentialsServerId, setCredentialsServerId] = useState<string | null>(
+    null,
+  );
+  const [toolsServerId, setToolsServerId] = useState<string | null>(null);
   const [pendingDisableId, setPendingDisableId] = useState<string | null>(null);
   const [busyServerId, setBusyServerId] = useState<string | null>(null);
+  const [runtimeActionByServer, setRuntimeActionByServer] = useState<
+    Record<string, 'health-check' | 'reconnect' | undefined>
+  >({});
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   const [agentsStatus, setAgentsStatus] = useState<AgentsStatusResponse | null>(
     null,
@@ -242,6 +257,17 @@ export function IntegrationsPage(): ReactElement {
     [mcpServers, detailServerId],
   );
 
+  const credentialsServer = useMemo(
+    () =>
+      mcpServers.find((server) => server.id === credentialsServerId) ?? null,
+    [mcpServers, credentialsServerId],
+  );
+
+  const toolsServer = useMemo(
+    () => mcpServers.find((server) => server.id === toolsServerId) ?? null,
+    [mcpServers, toolsServerId],
+  );
+
   const pendingDisableServer = useMemo(
     () => mcpServers.find((server) => server.id === pendingDisableId) ?? null,
     [mcpServers, pendingDisableId],
@@ -249,12 +275,84 @@ export function IntegrationsPage(): ReactElement {
 
   const performToggle = async (server: McpServer, nextEnabled: boolean) => {
     setActionError(null);
+    setActionSuccess(null);
     setBusyServerId(server.id);
     try {
       await toggleMcpServerEnabled(server.id, nextEnabled);
+      setActionSuccess(
+        `${server.name} ${nextEnabled ? 'enabled' : 'disabled'} for ${activeProject?.name || 'active project'}.`,
+      );
     } catch (err) {
       setActionError(getErrorMessage(err, 'Failed to update integration.'));
     } finally {
+      setBusyServerId(null);
+    }
+  };
+
+  const handleCheckConnection = async (server: McpServer) => {
+    setActionError(null);
+    setActionSuccess(null);
+    setBusyServerId(server.id);
+    setRuntimeActionByServer((prev) => ({
+      ...prev,
+      [server.id]: 'health-check',
+    }));
+    try {
+      const result = await checkMcpServerHealth(server.id, {
+        project_id: activeProject?.id ?? null,
+      });
+      await refreshAll();
+      const statusLabel = getConnectionStatusMeta(result.connection_status).label;
+      if (result.connection_status === 'connected') {
+        setActionSuccess(
+          `${server.name} is ${statusLabel} (${result.tools_count} tool${result.tools_count === 1 ? '' : 's'}).`,
+        );
+      } else {
+        setActionError(
+          result.health_message ||
+            `${server.name} reported status: ${statusLabel}.`,
+        );
+      }
+    } catch (err) {
+      setActionError(
+        getErrorMessage(err, `Health check failed for ${server.name}.`),
+      );
+    } finally {
+      setRuntimeActionByServer((prev) => ({ ...prev, [server.id]: undefined }));
+      setBusyServerId(null);
+    }
+  };
+
+  const handleReconnect = async (server: McpServer) => {
+    setActionError(null);
+    setActionSuccess(null);
+    setBusyServerId(server.id);
+    setRuntimeActionByServer((prev) => ({
+      ...prev,
+      [server.id]: 'reconnect',
+    }));
+    try {
+      const result = await reconnectMcpServer(server.id, {
+        project_id: activeProject?.id ?? null,
+      });
+      await refreshAll();
+      const statusLabel = getConnectionStatusMeta(result.connection_status).label;
+      if (result.connection_status === 'connected') {
+        setActionSuccess(
+          `Reconnected ${server.name} (${result.tools_count} tool${result.tools_count === 1 ? '' : 's'} available).`,
+        );
+      } else {
+        setActionError(
+          result.health_message ||
+            `Reconnect finished with status: ${statusLabel}.`,
+        );
+      }
+    } catch (err) {
+      setActionError(
+        getErrorMessage(err, `Failed to reconnect ${server.name}.`),
+      );
+    } finally {
+      setRuntimeActionByServer((prev) => ({ ...prev, [server.id]: undefined }));
       setBusyServerId(null);
     }
   };
@@ -280,9 +378,6 @@ export function IntegrationsPage(): ReactElement {
       setPendingDisableId(null);
     }
   };
-
-  const reconnectHint =
-    'Re-enable this project integration. Local runtime reconnection is handled by the Local Agent.';
 
   return (
     <div className="page-stack integrations-page">
@@ -323,15 +418,41 @@ export function IntegrationsPage(): ReactElement {
         </div>
       </header>
 
+      {actionSuccess ? (
+        <div className="integration-alert integration-alert--success" role="status">
+          <span className="integration-alert-icon" aria-hidden="true">
+            <CheckIcon size={16} />
+          </span>
+          <span className="integration-alert-copy">
+            <strong>Action completed</strong>
+            <span>{actionSuccess}</span>
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setActionSuccess(null)}
+          >
+            Dismiss
+          </Button>
+        </div>
+      ) : null}
+
       {actionError ? (
         <div className="integration-alert" role="alert">
           <span className="integration-alert-icon" aria-hidden="true">
             <InfoIcon size={16} />
           </span>
           <span className="integration-alert-copy">
-            <strong>Integration update failed</strong>
+            <strong>Integration action failed</strong>
             <span>{actionError}</span>
           </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setActionError(null)}
+          >
+            Dismiss
+          </Button>
         </div>
       ) : null}
 
@@ -751,13 +872,23 @@ export function IntegrationsPage(): ReactElement {
                   configMeta,
                   installMeta,
                   needsAttention,
-                  fullyConfigured,
                   statusLabel,
                   statusTone,
                 } = getIntegrationPresentation(server);
                 const isBusy = busyServerId === server.id;
-                const showReconnect = server.enabled && !fullyConfigured;
-                const reconnectHintId = `integration-reconnect-hint-${server.id}`;
+                const activeRuntimeAction = runtimeActionByServer[server.id];
+                const connectionMeta = getConnectionStatusMeta(
+                  server.connectionStatus,
+                );
+                const hasMissingCreds = Boolean(
+                  server.credentialRequirements?.some(
+                    (req) => req.required && !req.present,
+                  ),
+                );
+                const toolsCount = server.toolsCount ?? 0;
+                const lastCheckedLabel = server.lastHealthCheckAt
+                  ? formatTimestamp(server.lastHealthCheckAt)
+                  : 'Never checked';
                 const updatedLabel = server.integrationUpdatedAt
                   ? formatTimestamp(server.integrationUpdatedAt)
                   : 'Not synced';
@@ -769,9 +900,13 @@ export function IntegrationsPage(): ReactElement {
                     key={server.id}
                     className={`integration-card ${
                       server.enabled ? 'is-enabled' : 'is-disabled'
-                    } ${needsAttention ? 'is-attention' : ''} ${
-                      isBusy ? 'is-busy' : ''
-                    }`}
+                    } ${
+                      needsAttention ||
+                      connectionMeta.value === 'unhealthy' ||
+                      hasMissingCreds
+                        ? 'is-attention'
+                        : ''
+                    } ${isBusy ? 'is-busy' : ''}`}
                     aria-labelledby={`integration-card-${server.id}`}
                     aria-busy={isBusy}
                   >
@@ -803,6 +938,15 @@ export function IntegrationsPage(): ReactElement {
                           <Badge tone={verifiedMeta.tone}>
                             {verifiedMeta.label}
                           </Badge>
+                          <Badge tone={installMeta.tone}>
+                            {installMeta.label}
+                          </Badge>
+                          <Badge tone={connectionMeta.tone}>
+                            {connectionMeta.label}
+                          </Badge>
+                          {hasMissingCreds ? (
+                            <Badge tone="warning">Missing Credentials</Badge>
+                          ) : null}
                           <Badge tone={statusTone}>{statusLabel}</Badge>
                         </div>
                       </div>
@@ -811,36 +955,61 @@ export function IntegrationsPage(): ReactElement {
                         {server.description ||
                           'No catalog description provided.'}
                       </p>
+
+                      {server.healthMessage &&
+                      connectionMeta.value !== 'connected' ? (
+                        <div
+                          className="integration-health-message"
+                          role="note"
+                        >
+                          <AlertTriangleIcon size={14} aria-hidden="true" />
+                          <span>{server.healthMessage}</span>
+                        </div>
+                      ) : null}
                     </div>
 
                     <div className="integration-health-panel">
                       <span className="integration-health-panel-title">
-                        Verification &amp; readiness
+                        Runtime health &amp; readiness
                       </span>
                       <div className="integration-health-row">
                         <span className="integration-health-label">
                           <span
-                            className={`integration-status-dot integration-status-dot--${verifiedMeta.tone}`}
+                            className={`integration-status-dot integration-status-dot--${connectionMeta.tone}`}
                             aria-hidden="true"
                           />
-                          Registry verification
+                          Connection status
                         </span>
                         <span className="integration-health-value">
-                          {verifiedMeta.label}
+                          {connectionMeta.label}
                         </span>
                       </div>
                       <div className="integration-health-row">
                         <span className="integration-health-label">
                           <span
                             className={`integration-status-dot integration-status-dot--${
-                              server.enabled ? 'success' : 'neutral'
+                              server.lastHealthCheckAt ? 'info' : 'neutral'
                             }`}
                             aria-hidden="true"
                           />
-                          Project integration
+                          Last checked
                         </span>
                         <span className="integration-health-value">
-                          {server.enabled ? 'Enabled' : 'Disabled'}
+                          {lastCheckedLabel}
+                        </span>
+                      </div>
+                      <div className="integration-health-row">
+                        <span className="integration-health-label">
+                          <span
+                            className={`integration-status-dot integration-status-dot--${
+                              toolsCount > 0 ? 'success' : 'neutral'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          Available tools
+                        </span>
+                        <span className="integration-health-value">
+                          {toolsCount} {toolsCount === 1 ? 'tool' : 'tools'}
                         </span>
                       </div>
                       <div className="integration-health-row">
@@ -930,41 +1099,53 @@ export function IntegrationsPage(): ReactElement {
                           variant="secondary"
                           size="sm"
                           disabled={isBusy}
-                          onClick={() => setDetailServerId(server.id)}
+                          onClick={() => void handleCheckConnection(server)}
                         >
-                          Configure
+                          <RefreshIcon size={13} aria-hidden="true" />
+                          {activeRuntimeAction === 'health-check'
+                            ? 'Checking…'
+                            : 'Check Connection'}
                         </Button>
 
-                        {!server.enabled ? (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            disabled={isBusy}
-                            title="Enable this project integration in the backend."
-                            onClick={() => void performToggle(server, true)}
-                          >
-                            {isBusy ? 'Connecting…' : 'Connect'}
-                          </Button>
-                        ) : showReconnect ? (
-                          <>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              disabled={isBusy}
-                              title={reconnectHint}
-                              aria-describedby={reconnectHintId}
-                              onClick={() => void performToggle(server, true)}
-                            >
-                              {isBusy ? 'Reconnecting…' : 'Reconnect'}
-                            </Button>
-                            <span
-                              id={reconnectHintId}
-                              className="integration-sr-only"
-                            >
-                              {reconnectHint}
-                            </span>
-                          </>
-                        ) : null}
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => void handleReconnect(server)}
+                        >
+                          {activeRuntimeAction === 'reconnect'
+                            ? 'Reconnecting…'
+                            : 'Reconnect'}
+                        </Button>
+
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => setCredentialsServerId(server.id)}
+                        >
+                          <KeyIcon size={13} aria-hidden="true" />
+                          Credentials
+                        </Button>
+
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => setToolsServerId(server.id)}
+                        >
+                          <WrenchIcon size={13} aria-hidden="true" />
+                          View Tools ({toolsCount})
+                        </Button>
+
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => setDetailServerId(server.id)}
+                        >
+                          Details
+                        </Button>
                       </div>
 
                       <div className="integration-toggle-wrap">
@@ -1040,6 +1221,34 @@ export function IntegrationsPage(): ReactElement {
         isBusy={detailServer !== null && busyServerId === detailServer.id}
         onClose={() => setDetailServerId(null)}
         onToggleEnabled={handleToggleRequest}
+      />
+
+      <McpCredentialsModal
+        server={credentialsServer}
+        open={credentialsServer !== null}
+        onClose={() => setCredentialsServerId(null)}
+        onSaved={(status) => {
+          setActionError(null);
+          setActionSuccess(
+            status.message ||
+              `Updated credentials for ${credentialsServer?.name ?? 'MCP server'}.`,
+          );
+          void refreshAll();
+        }}
+      />
+
+      <McpToolsModal
+        server={toolsServer}
+        projectId={activeProject?.id}
+        open={toolsServer !== null}
+        onClose={() => setToolsServerId(null)}
+        onToolsDiscovered={(result) => {
+          setActionError(null);
+          setActionSuccess(
+            `Discovered ${result.tools_count} tool${result.tools_count === 1 ? '' : 's'} for ${result.server_name}.`,
+          );
+          void refreshAll();
+        }}
       />
 
       <Modal
