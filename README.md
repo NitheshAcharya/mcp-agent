@@ -2,7 +2,7 @@
 
 An intelligent platform for analyzing user requirements, discovering relevant Model Context Protocol (MCP) servers, recommending optimal tool combinations, generating setup plans, and safely managing MCP client configurations on a user's machine.
 
-> **Status:** Phase 5 Complete — Repository foundation, React dashboard, Supabase PostgreSQL integration, AI Requirement Analysis (Ollama & OpenAI), and MCP Registry Discovery & Recommendation Engine are implemented. MCP installation, local-agent execution, credential management, and authentication remain deferred to Phase 6+.
+> **Status:** Phase 7 Complete — Full platform through **Local Agent Execution and MCP Installation** is implemented (backend FastAPI + Supabase PostgreSQL, React + Vite dashboard, AI Requirement Analysis, Official MCP Registry Discovery & Recommendations, Setup Planning & Approval, and authenticated outbound Python Local Agent). Automatic MCP tool invocation and multi-user auth remain deferred to Phase 8+.
 
 ## Architecture Overview
 
@@ -121,6 +121,8 @@ Apply in order via Supabase Dashboard SQL Editor or Supabase CLI (`supabase db p
 1. `0001_initial_schema.sql` — Core 6 tables (`projects`, `mcp_servers`, `installations`, `project_integrations`, `execution_jobs`, `activity_logs`) with RLS enabled.
 2. `0002_project_analyses.sql` — Additive `project_analyses` table (RLS enabled).
 3. `0003_mcp_discovery_recommendations.sql` — Extends `mcp_servers` with 8 discovery metadata columns + partial unique index on `registry_identifier`, and adds `project_recommendations` (RLS enabled, zero unrestricted public policies).
+4. `0004_setup_plans.sql` — Adds `setup_plans` (`UNIQUE (project_id, server_id)`, status/complexity/method checks, `updated_at` trigger, RLS enabled, zero public policies).
+5. `0005_local_agents_execution.sql` — Adds `local_agents` (RLS enabled, zero public policies) and extends `execution_jobs` with `setup_plan_id`, `server_id`, `agent_id`, `current_step`, `progress_pct`, `logs`, `error_message`, `started_at`, `completed_at`, and full Phase 7 lifecycle status CHECK constraint.
 
 Optional seed: `database/supabase/seed/0001_mcp_servers_seed.sql`.
 
@@ -147,6 +149,138 @@ npm.cmd run build
 - Mounting `mcp_servers.router` under both `/mcp-servers` and `/mcp/servers` logs a harmless FastAPI OpenAPI duplicate-operation-ID warning.
 - Live Supabase DB and live LLM execution require configuring `DATABASE_URL` and either Ollama or `OPENAI_API_KEY` in `backend/.env`.
 - Local agent execution, installation, credential management, and authentication are deferred to Phase 6+.
+
+## Phase 6: MCP Setup Planning & User Approval
+
+### Workflow
+
+```text
+Phase 5 Recommended MCP Servers
+   │  User selects servers in Project Workspace
+   ▼
+SetupMetadataResearcher (verified npm / pypi / docker / remote profiles + official docs)
+   │
+   ▼
+SetupPlanBuilder (prerequisites, runtime deps, env-var NAMES, permissions, security risks)
+   │  Secret & shell-injection validation (security.py)
+   ▼
+Persist in public.setup_plans (RLS enabled, zero secret values)
+   │
+   ▼
+Frontend Review & Approval UI (SetupPlansPanel + SetupPlanDetailModal)
+   │  Edit non-secret config · Regenerate · Approve / Reject (with confirmation)
+   ▼
+Authorized for Phase 7 (NO installation or local execution in Phase 6)
+```
+
+### Supported Verified Installation Methods (`backend/app/modules/setup_planning/`)
+- `npm` — verified npm package identifier (e.g., `@modelcontextprotocol/server-filesystem`)
+- `pypi` — verified Python package identifier
+- `docker` — verified official container image (e.g., `ghcr.io/github/github-mcp-server`)
+- `remote` — verified `http://` / `https://` remote MCP endpoint (e.g., Figma, Linear, Notion)
+- `unknown` — honestly flagged when metadata is insufficient (sets status to `needs_information`)
+
+### Approval Lifecycle
+`draft` / `needs_information` → `under_review` (on non-secret config edit) → `approved` (blocked with `409 Conflict` while `needs_information`) or `rejected`.
+- Editing an `approved` plan automatically clears `approved_at` and moves it back to `under_review` so stale approvals never survive edits.
+- Regenerating rebuilds from latest verified metadata and clears prior approvals.
+- Every state change appends an entry to `approval_history` and logs to `activity_logs` without secret values.
+
+### Phase 6 API Endpoints (`/api/v1`)
+- `POST /projects/{project_id}/setup-plans` (`201 Created`) — Generate setup plans for selected `server_ids`
+- `GET /projects/{project_id}/setup-plans?status=` — List project setup plans
+- `GET /setup-plans/{plan_id}` — Retrieve full setup plan
+- `PATCH /setup-plans/{plan_id}` — Edit non-secret `user_config` (rejects secrets with `400 secret_value_rejected`)
+- `POST /setup-plans/{plan_id}/regenerate` — Rebuild plan from latest verified metadata
+- `POST /setup-plans/{plan_id}/approve` — Explicitly approve plan for Phase 7 (no install/execution)
+- `POST /setup-plans/{plan_id}/reject` — Reject plan with optional notes
+
+### Security Measures
+- Zero shell command execution and zero local filesystem modifications.
+- Recursive secret key & secret value rejection (`validate_non_secret_config`) without ever echoing offending values.
+- Required environment variables are listed by **name only** with `<ENV_VAR_NAME>` placeholders in `proposed_config`.
+- High-risk scopes (`write`, `delete`, `execute`, `shell`, `admin`, `root`, `push`, etc.) are automatically elevated to `risk_level="high"` with `requires_explicit_review=true`.
+- External documentation URLs are restricted strictly to `http://` and `https://`.
+
+### Known Limitations (Phase 6)
+- `@modelcontextprotocol/server-filesystem`'s static profile note (`"Specify the exact allowed directory paths before Phase 7 execution."`) remains in `missing_information` even after `allowed_directories` is supplied in `user_config`.
+- Legacy `@modelcontextprotocol/server-github`, `@modelcontextprotocol/server-postgres`, and `mcp-server-sqlite` profiles reflect their upstream archival/deprecation status and recommend modern alternatives where available.
+- Live persistence of setup plans requires applying `0004_setup_plans.sql` in Supabase SQL Editor.
+
+## Phase 7: Local Agent Execution & MCP Installation
+
+### Architecture
+
+```text
+React Frontend (ExecutionPanel + ExecutionConfirmModal)
+   │  HTTP/JSON  (/api/v1/projects/{id}/execution-jobs, /execution-jobs/{id}, /agents/status)
+   ▼
+FastAPI Backend (AgentHub + ExecutionService)  ◄──►  Supabase PostgreSQL
+   │  Authenticated Outbound WebSocket  (WS /api/v1/agents/ws, header: X-Agent-Token)
+   ▼
+Python Local Agent (local-agent/)
+   ├── JobExecutor (validates approval_status == "approved" before execution)
+   ├── Installation Adapters (npm [--ignore-scripts], pypi [isolated .venv], docker [pull only], remote [read-only probe])
+   ├── ConfigManager (Claude Desktop, Cursor, VS Code — backup + atomic write + schema check + rollback)
+   └── CredentialStore (OS keyring, secret-free JSON configs, outbound log redaction)
+```
+
+### Independent Startup Instructions (3 Terminals — Windows PowerShell)
+
+Set a matching shared secret `LOCAL_AGENT_TOKEN` in your untracked root `.env` (or `backend\.env` and `local-agent\.env`) before starting.
+
+1. **Backend (Terminal 1):**
+   ```powershell
+   cd backend
+   .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+   ```
+2. **Frontend (Terminal 2):**
+   ```powershell
+   cd frontend
+   npm.cmd run dev
+   ```
+3. **Local Agent (Terminal 3):**
+   ```powershell
+   cd local-agent
+   .\.venv\Scripts\python.exe -m local_agent.main
+   ```
+
+### WebSocket Authentication & Security Controls
+- Strictly **outbound** WebSocket initiated by the Local Agent — no inbound execution port is opened on the user's machine.
+- Fail-closed `X-Agent-Token` authentication using constant-time `hmac.compare_digest()` (`4401` close before accept if missing/invalid/unconfigured).
+- Unapproved setup plans are rejected on **both** the backend (`409 Conflict`) and the Local Agent (`ApprovedJobPayload`).
+- All installation adapters use argument arrays with `shell=False`, strict package/image/URL validation, `--ignore-scripts` for npm, isolated `.venv` for PyPI, `docker pull` only (no container execution), SSRF/metadata IP blocking for remote probes, and path-contained rollback.
+- Client JSON configs never store plaintext secrets; secrets are checked via OS `keyring` (`universal-mcp-agent` namespace) and redacted recursively before any outbound WebSocket message or DB log write.
+- Existing config entries are never silently overwritten unless `overwrite_approved=true`, and timestamped backups are created prior to atomic replacement.
+
+### Phase 7 API Endpoints (`/api/v1`)
+- `GET /agents/status` — Live Local Agent connection & capability status
+- `WS /agents/ws` — Authenticated outbound Local Agent WebSocket channel
+- `POST /projects/{project_id}/execution-jobs` (`201`) — Create/dispatch job for an explicitly approved setup plan
+- `GET /projects/{project_id}/execution-jobs` — List execution history for a project
+- `GET /execution-jobs/{job_id}` — Retrieve job status, progress, and sanitized logs
+- `POST /execution-jobs/{job_id}/cancel` — Cancel queued/active execution
+- `POST /execution-jobs/{job_id}/retry` (`201`) — Retry failed/cancelled job (re-verifies plan is still `approved`)
+
+### Execution Lifecycle States
+`pending` → `queued` → `agent_connected` → `validating` → `installing` → `configuring` → `verifying` → `completed` (or `requires_user_action`, `failed`, `cancelled`).
+
+### Testing (All Mocked / Isolated)
+```powershell
+# Backend tests & lint
+cd backend
+.\.venv\Scripts\pytest.exe -v tests
+.\.venv\Scripts\ruff.exe check app tests
+
+# Local Agent tests & lint
+cd ..\local-agent
+.\.venv\Scripts\pytest.exe -v tests
+.\.venv\Scripts\ruff.exe check src tests
+
+# Frontend type-check & production build
+cd ..\frontend
+npm.cmd run build
+```
 
 ## Getting Started (Foundation Verification)
 
@@ -195,3 +329,9 @@ uv pip install -e ".[dev]"
 - Copy `.env.example` to `.env` inside each service as needed.
 - Never commit `.env` files, API keys, service role keys, or local client secrets.
 - Authentication is intentionally excluded from Version 1.
+
+## Documentation
+
+- [Architecture Overview](docs/architecture/overview.md) — System diagram, 3-app boundaries, Phase 1–7 flow, and security model.
+- [API Reference](docs/api/endpoints.md) — `/api/v1` REST endpoints and `WS /api/v1/agents/ws` protocol messages.
+- [Getting Started](docs/guides/getting-started.md) — Environment variables, migrations `0001`–`0005`, 3-terminal startup, tests, and troubleshooting.

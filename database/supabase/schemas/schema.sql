@@ -1,11 +1,11 @@
 -- ============================================================================
--- Universal MCP Agent — Canonical Target Schema (Phase 5)
+-- Universal MCP Agent — Canonical Target Schema (Phase 7)
 -- File:   database/supabase/schemas/schema.sql
 -- Target: Supabase PostgreSQL 15+
 --
 -- This file represents the current complete target schema and mirrors
 -- migrations/0001_initial_schema.sql through
--- migrations/0003_mcp_discovery_recommendations.sql. For versioned database
+-- migrations/0005_local_agents_execution.sql. For versioned database
 -- deployments, apply files in database/supabase/migrations/ in order.
 -- ============================================================================
 
@@ -205,11 +205,45 @@ CREATE INDEX IF NOT EXISTS idx_project_integrations_enabled
 --    Tracks asynchronous analysis, discovery, planning, install, sync, and
 --    health-check jobs. Preserved with project_id = NULL if a project is
 --    deleted so historical execution records remain auditable.
+--    Includes Phase 7 tracking columns (mirrors
+--    migrations/0005_local_agents_execution.sql).
 -- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.local_agents (
+    id TEXT PRIMARY KEY
+        CHECK (char_length(btrim(id)) > 0),
+    name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'offline'
+        CHECK (status IN ('online', 'offline', 'busy')),
+    agent_version TEXT NOT NULL DEFAULT '',
+    os_info TEXT NOT NULL DEFAULT '',
+    capabilities JSONB NOT NULL DEFAULT '{}'::jsonb
+        CHECK (jsonb_typeof(capabilities) = 'object'),
+    last_heartbeat_at TIMESTAMPTZ,
+    connected_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+DROP TRIGGER IF EXISTS trg_local_agents_set_updated_at ON public.local_agents;
+CREATE TRIGGER trg_local_agents_set_updated_at
+    BEFORE UPDATE ON public.local_agents
+    FOR EACH ROW
+    EXECUTE FUNCTION public.set_updated_at();
+
+CREATE INDEX IF NOT EXISTS idx_local_agents_status
+    ON public.local_agents (status);
+
+ALTER TABLE public.local_agents ENABLE ROW LEVEL SECURITY;
+
 CREATE TABLE IF NOT EXISTS public.execution_jobs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id UUID
         REFERENCES public.projects (id) ON DELETE SET NULL,
+    setup_plan_id UUID,
+    server_id UUID
+        REFERENCES public.mcp_servers (id) ON DELETE SET NULL,
+    agent_id TEXT
+        REFERENCES public.local_agents (id) ON DELETE SET NULL,
     job_type TEXT NOT NULL
         CHECK (job_type IN (
             'requirement_analysis',
@@ -220,9 +254,31 @@ CREATE TABLE IF NOT EXISTS public.execution_jobs (
             'health_check'
         )),
     status TEXT NOT NULL DEFAULT 'queued'
-        CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')),
+        CONSTRAINT execution_jobs_status_check CHECK (status IN (
+            'pending',
+            'queued',
+            'agent_connected',
+            'validating',
+            'installing',
+            'configuring',
+            'verifying',
+            'completed',
+            'failed',
+            'cancelled',
+            'requires_user_action',
+            'running',
+            'succeeded'
+        )),
     approval_status TEXT NOT NULL DEFAULT 'pending'
         CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected')),
+    current_step TEXT NOT NULL DEFAULT '',
+    progress_pct INTEGER NOT NULL DEFAULT 0
+        CHECK (progress_pct >= 0 AND progress_pct <= 100),
+    logs JSONB NOT NULL DEFAULT '[]'::jsonb
+        CHECK (jsonb_typeof(logs) = 'array'),
+    error_message TEXT NOT NULL DEFAULT '',
+    started_at TIMESTAMPTZ,
+    completed_at TIMESTAMPTZ,
     result JSONB NOT NULL DEFAULT '{}'::jsonb
         CHECK (jsonb_typeof(result) = 'object'),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -237,6 +293,12 @@ CREATE TRIGGER trg_execution_jobs_set_updated_at
 
 CREATE INDEX IF NOT EXISTS idx_execution_jobs_project_id
     ON public.execution_jobs (project_id);
+CREATE INDEX IF NOT EXISTS idx_execution_jobs_setup_plan_id
+    ON public.execution_jobs (setup_plan_id);
+CREATE INDEX IF NOT EXISTS idx_execution_jobs_server_id
+    ON public.execution_jobs (server_id);
+CREATE INDEX IF NOT EXISTS idx_execution_jobs_agent_id
+    ON public.execution_jobs (agent_id);
 CREATE INDEX IF NOT EXISTS idx_execution_jobs_status
     ON public.execution_jobs (status);
 CREATE INDEX IF NOT EXISTS idx_execution_jobs_created_at
@@ -352,3 +414,76 @@ CREATE INDEX IF NOT EXISTS idx_project_recommendations_created_at
     ON public.project_recommendations (created_at DESC);
 
 ALTER TABLE public.project_recommendations ENABLE ROW LEVEL SECURITY;
+
+-- ----------------------------------------------------------------------------
+-- 9. setup_plans (Phase 6 — mirrors migrations/0004_setup_plans.sql)
+--    Stores validated, read-only MCP setup plans, non-secret user config, and
+--    human approval history per (project_id, server_id). Deleting a project
+--    cascades to its setup plans without deleting shared mcp_servers entries.
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.setup_plans (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID NOT NULL
+        REFERENCES public.projects (id) ON DELETE CASCADE,
+    server_id UUID NOT NULL
+        REFERENCES public.mcp_servers (id) ON DELETE CASCADE,
+    analysis_id UUID
+        REFERENCES public.project_analyses (id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'draft'
+        CHECK (status IN (
+            'draft',
+            'needs_information',
+            'under_review',
+            'approved',
+            'rejected'
+        )),
+    setup_complexity TEXT NOT NULL DEFAULT 'medium'
+        CHECK (setup_complexity IN ('low', 'medium', 'high')),
+    installation_method TEXT NOT NULL DEFAULT 'unknown'
+        CHECK (installation_method IN ('npm', 'pypi', 'docker', 'remote', 'unknown')),
+    plan_data JSONB NOT NULL DEFAULT '{}'::jsonb
+        CHECK (jsonb_typeof(plan_data) = 'object'),
+    user_config JSONB NOT NULL DEFAULT '{}'::jsonb
+        CHECK (jsonb_typeof(user_config) = 'object'),
+    approval_history JSONB NOT NULL DEFAULT '[]'::jsonb
+        CHECK (jsonb_typeof(approval_history) = 'array'),
+    approval_notes TEXT NOT NULL DEFAULT '',
+    approved_at TIMESTAMPTZ,
+    rejected_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_setup_plans_project_server UNIQUE (project_id, server_id)
+);
+
+DROP TRIGGER IF EXISTS trg_setup_plans_set_updated_at ON public.setup_plans;
+CREATE TRIGGER trg_setup_plans_set_updated_at
+    BEFORE UPDATE ON public.setup_plans
+    FOR EACH ROW
+    EXECUTE FUNCTION public.set_updated_at();
+
+CREATE INDEX IF NOT EXISTS idx_setup_plans_project_id
+    ON public.setup_plans (project_id);
+CREATE INDEX IF NOT EXISTS idx_setup_plans_status
+    ON public.setup_plans (status);
+CREATE INDEX IF NOT EXISTS idx_setup_plans_updated_at
+    ON public.setup_plans (updated_at DESC);
+
+ALTER TABLE public.setup_plans ENABLE ROW LEVEL SECURITY;
+
+-- Add Phase 7 FK from execution_jobs.setup_plan_id once setup_plans exists.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+          FROM pg_catalog.pg_constraint
+         WHERE conname = 'fk_execution_jobs_setup_plan_id'
+           AND conrelid = 'public.execution_jobs'::regclass
+    ) THEN
+        ALTER TABLE public.execution_jobs
+            ADD CONSTRAINT fk_execution_jobs_setup_plan_id
+            FOREIGN KEY (setup_plan_id)
+            REFERENCES public.setup_plans (id)
+            ON DELETE SET NULL;
+    END IF;
+END;
+$$;

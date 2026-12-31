@@ -118,7 +118,7 @@ export function SettingsPage(): ReactElement {
       <div className="page-header">
         <div className="page-header-copy">
           <div className="badge-row">
-            <h1 className="page-title">Settings</h1>
+            <h2 className="page-title">Settings</h2>
             <Badge tone="neutral">Local Preferences</Badge>
           </div>
           <p className="page-subtitle">

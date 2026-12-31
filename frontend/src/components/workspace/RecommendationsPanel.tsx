@@ -18,6 +18,7 @@ import type {
   DiscoverySourceStatus,
   ProjectRecommendationsResponse,
   RecommendationItem,
+  SelectedServerSummary,
 } from '../../types';
 import {
   Badge,
@@ -45,6 +46,12 @@ export interface RecommendationsPanelProps {
   projectId: string;
   analysisRevision?: number;
   onDiscoveryCompleted?: () => void;
+  selectedServerIds?: string[];
+  onToggleSelectServer?: (
+    serverId: string,
+    serverMeta?: SelectedServerSummary,
+  ) => void;
+  onOpenSetupPlanning?: () => void;
 }
 
 const SOURCE_STATUS_META: Record<
@@ -79,6 +86,9 @@ export function RecommendationsPanel({
   projectId,
   analysisRevision = 0,
   onDiscoveryCompleted,
+  selectedServerIds = [],
+  onToggleSelectServer,
+  onOpenSetupPlanning,
 }: RecommendationsPanelProps): ReactElement {
   const [data, setData] = useState<ProjectRecommendationsResponse | null>(null);
   const [lastDiscovery, setLastDiscovery] =
@@ -230,6 +240,19 @@ export function RecommendationsPanel({
   }, [sourceStatusMeta, isLoading, hasAnalysis, sortedRecommendations.length]);
 
   const hasRunDiscovery = Boolean(data?.generated_at || lastDiscovery);
+  const selectedIdSet = useMemo(
+    () => new Set(selectedServerIds),
+    [selectedServerIds],
+  );
+
+  const handleOpenSetupPlanning = useCallback(() => {
+    if (onOpenSetupPlanning) {
+      onOpenSetupPlanning();
+      return;
+    }
+    const target = document.getElementById('setup-plans-section');
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [onOpenSetupPlanning]);
 
   return (
     <Card className="section-card rec-panel-card">
@@ -460,6 +483,33 @@ export function RecommendationsPanel({
             </div>
           ) : null}
 
+          {/* Selected for Setup Planning Summary Bar */}
+          {selectedServerIds.length > 0 ? (
+            <div
+              className="rec-selection-bar"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="rec-selection-summary">
+                <Badge tone="info">{selectedServerIds.length}</Badge>
+                <span className="rec-selection-text">
+                  <strong>Selected for Setup Planning:</strong>{' '}
+                  {selectedServerIds.length} MCP server
+                  {selectedServerIds.length === 1 ? '' : 's'} ready to generate
+                  reviewable Phase 6 setup plan
+                  {selectedServerIds.length === 1 ? '' : 's'}.
+                </span>
+              </div>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={handleOpenSetupPlanning}
+              >
+                Review in Setup Plans
+              </Button>
+            </div>
+          ) : null}
+
           {/* Recommendations List or Empty State */}
           {sortedRecommendations.length === 0 ? (
             <EmptyState
@@ -505,8 +555,13 @@ export function RecommendationsPanel({
                 const repoUrl = getSafeExternalUrl(server.repository_url);
                 const docsUrl = getSafeExternalUrl(server.documentation_url);
 
+                const isSelectedForSetup = selectedIdSet.has(rec.server_id);
+
                 return (
-                  <article key={rec.id} className="rec-card">
+                  <article
+                    key={rec.id}
+                    className={`rec-card ${isSelectedForSetup ? 'is-selected-for-setup' : ''}`}
+                  >
                     <div className="rec-card-header">
                       <div className="rec-card-title-group">
                         <span
@@ -634,13 +689,36 @@ export function RecommendationsPanel({
                         ) : null}
                       </div>
 
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => setSelectedRecommendation(rec)}
-                      >
-                        Inspect Details
-                      </Button>
+                      <div className="rec-card-actions">
+                        {onToggleSelectServer ? (
+                          <label className="rec-select-toggle">
+                            <input
+                              type="checkbox"
+                              className="rec-select-checkbox"
+                              checked={isSelectedForSetup}
+                              onChange={() =>
+                                onToggleSelectServer(rec.server_id, {
+                                  id: rec.server_id,
+                                  name: displayName,
+                                  packageName: identifier,
+                                })
+                              }
+                            />
+                            <span>
+                              {isSelectedForSetup
+                                ? 'Selected for Setup Plan'
+                                : 'Select for Setup Plan'}
+                            </span>
+                          </label>
+                        ) : null}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setSelectedRecommendation(rec)}
+                        >
+                          Inspect Details
+                        </Button>
+                      </div>
                     </div>
                   </article>
                 );

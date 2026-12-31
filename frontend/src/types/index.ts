@@ -46,6 +46,39 @@ export type {
 } from './discovery';
 
 export type {
+  GenerateSetupPlansPayload,
+  InstallationMethod,
+  RegenerateSetupPlanPayload,
+  RiskLevel,
+  SelectedServerSummary,
+  SetupComplexity,
+  SetupPlan,
+  SetupPlanApprovalHistoryEntry,
+  SetupPlanConfigurationField,
+  SetupPlanData,
+  SetupPlanDecisionPayload,
+  SetupPlanDocumentationLink,
+  SetupPlanEnvVar,
+  SetupPlanFieldType,
+  SetupPlanPermission,
+  SetupPlanPrerequisite,
+  SetupPlanSecurityConsideration,
+  SetupPlanStatus,
+  UpdateSetupPlanPayload,
+} from './setupPlans';
+
+export type {
+  AgentsStatusResponse,
+  CreateExecutionJobPayload,
+  ExecutionJob,
+  ExecutionJobLogEntry,
+  ExecutionJobStatus,
+  LocalAgent,
+  LocalAgentStatus,
+  TargetMcpClient,
+} from './execution';
+
+export type {
   ActivityItem,
   ActivityType,
   AiProviderMode,

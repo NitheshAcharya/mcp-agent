@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     mcp_registry_max_pages: int = 2
     mcp_registry_page_limit: int = 30
 
+    # Local Agent WebSocket authentication (Phase 7)
+    local_agent_token: str = Field(default="", repr=False)
+    local_agent_heartbeat_interval_seconds: float = 15.0
+
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
@@ -83,11 +87,16 @@ class Settings(BaseSettings):
     def is_openai_configured(self) -> bool:
         return bool(self.openai_api_key.strip())
 
+    @property
+    def is_local_agent_auth_configured(self) -> bool:
+        return bool(self.local_agent_token.strip())
+
     def __repr__(self) -> str:
         db_state = "<configured>" if self.is_database_configured else "<unset>"
         anon_state = "<configured>" if self.supabase_anon_key else "<unset>"
         service_state = "<configured>" if self.supabase_service_role_key else "<unset>"
         openai_state = "<configured>" if self.is_openai_configured else "<unset>"
+        agent_token_state = "<configured>" if self.is_local_agent_auth_configured else "<unset>"
         return (
             f"Settings(app_name={self.app_name!r}, app_env={self.app_env!r}, "
             f"backend_host={self.backend_host!r}, backend_port={self.backend_port!r}, "
@@ -95,7 +104,8 @@ class Settings(BaseSettings):
             f"supabase_anon_key={anon_state}, supabase_service_role_key={service_state}, "
             f"default_device_id={self.default_device_id!r}, "
             f"ai_default_provider={self.ai_default_provider!r}, "
-            f"openai_api_key={openai_state})"
+            f"openai_api_key={openai_state}, "
+            f"local_agent_token={agent_token_state})"
         )
 
 

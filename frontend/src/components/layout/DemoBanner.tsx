@@ -62,7 +62,7 @@ export function DemoBanner() {
     };
   } else {
     message =
-      'Connected to FastAPI & PostgreSQL — Projects, catalog, integrations, and activity logs persist in the backend. AI analysis and local agent execution remain reserved for later phases.';
+      'Connected to FastAPI & PostgreSQL — Persistence, AI requirement analysis, MCP Registry discovery, setup planning & approval, and outbound Local Agent execution are active.';
     bannerStyle = {
       backgroundColor: 'var(--status-success-bg)',
       borderBottomColor: 'var(--status-success-border)',

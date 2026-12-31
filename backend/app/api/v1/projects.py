@@ -9,12 +9,15 @@ from sqlalchemy.orm import Session
 from app.ai.schemas.analysis import ProjectAnalysisRead, ProjectAnalyzeRequest
 from app.ai.services.analysis_service import AnalysisService, get_analysis_service
 from app.db.session import get_db
+from app.modules.setup_planning.schemas import SetupPlanStatus
 from app.schemas.activity_logs import ActivityLogRead
 from app.schemas.discovery import (
     DiscoverProjectRequest,
     DiscoveryResultResponse,
     ProjectRecommendationsResponse,
 )
+from app.schemas.execution import CreateExecutionJobRequest
+from app.schemas.jobs import ExecutionJobRead
 from app.schemas.projects import (
     ProjectCreate,
     ProjectRead,
@@ -22,14 +25,17 @@ from app.schemas.projects import (
     ProjectType,
     ProjectUpdate,
 )
-from app.services import repositories
+from app.schemas.setup_plans import GenerateSetupPlansRequest, SetupPlanRead
+from app.services import execution_service, repositories
 from app.services.discovery_service import DiscoveryService, get_discovery_service
+from app.services.setup_plan_service import SetupPlanService, get_setup_plan_service
 
 router = APIRouter()
 
 DbSession = Annotated[Session, Depends(get_db)]
 AnalysisServiceDep = Annotated[AnalysisService, Depends(get_analysis_service)]
 DiscoveryServiceDep = Annotated[DiscoveryService, Depends(get_discovery_service)]
+SetupPlanServiceDep = Annotated[SetupPlanService, Depends(get_setup_plan_service)]
 
 
 @router.get("", response_model=list[ProjectRead])
@@ -166,3 +172,68 @@ def get_project_recommendations(
     service: DiscoveryServiceDep,
 ) -> ProjectRecommendationsResponse:
     return service.get_project_recommendations(db, project_id)
+
+
+@router.post(
+    "/{project_id}/setup-plans",
+    response_model=list[SetupPlanRead],
+    status_code=status.HTTP_201_CREATED,
+)
+def generate_project_setup_plans(
+    project_id: uuid.UUID,
+    payload: GenerateSetupPlansRequest,
+    db: DbSession,
+    service: SetupPlanServiceDep,
+) -> list[SetupPlanRead]:
+    return service.generate_plans(db, project_id, payload)
+
+
+@router.get(
+    "/{project_id}/setup-plans",
+    response_model=list[SetupPlanRead],
+    status_code=status.HTTP_200_OK,
+)
+def list_project_setup_plans(
+    project_id: uuid.UUID,
+    db: DbSession,
+    service: SetupPlanServiceDep,
+    plan_status: Annotated[SetupPlanStatus | None, Query(alias="status")] = None,
+) -> list[SetupPlanRead]:
+    return service.list_plans(db, project_id, status=plan_status)
+
+
+@router.post(
+    "/{project_id}/execution-jobs",
+    response_model=ExecutionJobRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_project_execution_job(
+    project_id: uuid.UUID,
+    payload: CreateExecutionJobRequest,
+    db: DbSession,
+) -> ExecutionJobRead:
+    job = await execution_service.create_and_dispatch_job(db, project_id, payload)
+    return ExecutionJobRead.model_validate(job)
+
+
+@router.get(
+    "/{project_id}/execution-jobs",
+    response_model=list[ExecutionJobRead],
+    status_code=status.HTTP_200_OK,
+)
+def list_project_execution_jobs(
+    project_id: uuid.UUID,
+    db: DbSession,
+    job_status: Annotated[str | None, Query(alias="status")] = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> list[ExecutionJobRead]:
+    repositories.get_project(db, project_id)
+    jobs = repositories.list_jobs(
+        db,
+        project_id=project_id,
+        status=job_status,
+        limit=limit,
+        offset=offset,
+    )
+    return [ExecutionJobRead.model_validate(job) for job in jobs]

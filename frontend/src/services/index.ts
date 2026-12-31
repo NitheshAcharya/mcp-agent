@@ -27,6 +27,18 @@ export {
   getProjectRecommendations,
 } from './discoveryApi';
 
+export {
+  ACTIVE_EXECUTION_STATUSES,
+  cancelExecutionJob,
+  createExecutionJob,
+  getAgentsStatus,
+  getExecutionJob,
+  isExecutionJobActive,
+  listProjectExecutionJobs,
+  retryExecutionJob,
+  type ListProjectExecutionJobsParams,
+} from './executionApi';
+
 export { getJob, listJobs, type ListJobsParams } from './jobsApi';
 
 export {
@@ -55,6 +67,16 @@ export {
   listProjects,
   updateProject,
 } from './projectsApi';
+
+export {
+  approveSetupPlan,
+  generateSetupPlans,
+  getSetupPlan,
+  listProjectSetupPlans,
+  regenerateSetupPlan,
+  rejectSetupPlan,
+  updateSetupPlan,
+} from './setupPlansApi';
 
 export {
   ACTIVE_PROJECT_STORAGE_KEY,

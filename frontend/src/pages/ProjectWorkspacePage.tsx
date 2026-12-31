@@ -21,9 +21,11 @@ import {
   type BadgeTone,
 } from '../components/ui';
 import {
+  ExecutionPanel,
   NewProjectModal,
   RecommendationsPanel,
   RequirementAnalysisPanel,
+  SetupPlansPanel,
 } from '../components/workspace';
 import '../components/workspace/workspace.css';
 import { useAppState } from '../hooks';
@@ -33,7 +35,11 @@ import {
   getProjectTypeLabel,
   PROJECT_TYPE_OPTIONS,
 } from '../services';
-import type { ProjectStatus, ProjectType } from '../types';
+import type {
+  ProjectStatus,
+  ProjectType,
+  SelectedServerSummary,
+} from '../types';
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: ProjectStatus; label: string }> = [
   { value: 'active', label: 'Active' },
@@ -54,6 +60,7 @@ export function ProjectWorkspacePage(): ReactElement {
   const {
     projects,
     activeProject,
+    mcpServers,
     backendHealth,
     apiReachable,
     isLoading,
@@ -86,9 +93,17 @@ export function ProjectWorkspacePage(): ReactElement {
   const [goalSaved, setGoalSaved] = useState(false);
   const [showInitialPrompt, setShowInitialPrompt] = useState(false);
   const [analysisRevision, setAnalysisRevision] = useState(0);
+  const [planRevision, setPlanRevision] = useState(0);
+  const [selectedServerIds, setSelectedServerIds] = useState<string[]>([]);
+  const [selectedServerMetaMap, setSelectedServerMetaMap] = useState<
+    Record<string, SelectedServerSummary>
+  >({});
 
   useEffect(() => {
     setAnalysisRevision(0);
+    setPlanRevision(0);
+    setSelectedServerIds([]);
+    setSelectedServerMetaMap({});
     if (!activeProject) {
       setNameDraft('');
       setProjectTypeDraft('general');
@@ -125,6 +140,45 @@ export function ProjectWorkspacePage(): ReactElement {
       })),
     [projects],
   );
+
+  const selectedServers = useMemo<SelectedServerSummary[]>(() => {
+    const byId = new Map(mcpServers.map((server) => [server.id, server]));
+    return selectedServerIds.map((id) => {
+      const meta = selectedServerMetaMap[id];
+      if (meta) return meta;
+      const catalog = byId.get(id);
+      if (catalog) {
+        return {
+          id: catalog.id,
+          name: catalog.name,
+          packageName: catalog.packageName,
+        };
+      }
+      return { id, name: id };
+    });
+  }, [selectedServerIds, selectedServerMetaMap, mcpServers]);
+
+  const handleToggleSelectServer = (
+    serverId: string,
+    serverMeta?: SelectedServerSummary,
+  ) => {
+    setSelectedServerIds((prev) =>
+      prev.includes(serverId)
+        ? prev.filter((id) => id !== serverId)
+        : [...prev, serverId],
+    );
+    if (serverMeta) {
+      setSelectedServerMetaMap((prev) => ({
+        ...prev,
+        [serverId]: serverMeta,
+      }));
+    }
+  };
+
+  const handleOpenSetupPlanning = () => {
+    const target = document.getElementById('setup-plans-section');
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const handleSaveDetails = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -500,9 +554,32 @@ export function ProjectWorkspacePage(): ReactElement {
           <RecommendationsPanel
             projectId={activeProject.id}
             analysisRevision={analysisRevision}
+            selectedServerIds={selectedServerIds}
+            onToggleSelectServer={handleToggleSelectServer}
+            onOpenSetupPlanning={handleOpenSetupPlanning}
             onDiscoveryCompleted={() => {
               void refreshActivity();
               void refreshAll();
+            }}
+          />
+
+          {/* Phase 6: Setup Plans & Approval Interface */}
+          <SetupPlansPanel
+            projectId={activeProject.id}
+            selectedServers={selectedServers}
+            onClearSelection={() => setSelectedServerIds([])}
+            onPlansChanged={() => {
+              setPlanRevision((rev) => rev + 1);
+              void refreshActivity();
+            }}
+          />
+
+          {/* Phase 7: Local Execution & Agent Status */}
+          <ExecutionPanel
+            projectId={activeProject.id}
+            planRevision={planRevision}
+            onExecutionChanged={() => {
+              void refreshActivity();
             }}
           />
         </>

@@ -17,6 +17,7 @@ _MAX_URL_LENGTH = 500
 _MAX_DESCRIPTION_LENGTH = 1000
 _MAX_METADATA_ITEMS = 5
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+_URL_RE = re.compile(r"https?://\S+|\b(?:github|gitlab|bitbucket)\.(?:com|org)/\S+", re.IGNORECASE)
 
 _REGISTRY_TYPE_TO_RUNTIME: dict[str, RuntimeType] = {
     "npm": "node",
@@ -59,12 +60,24 @@ _CATEGORY_PATTERNS: list[tuple[CategoryType, re.Pattern[str]]] = [
     ),
 ]
 
+_SCM_PATTERN = re.compile(
+    r"\b("
+    r"pull requests?|merge requests?|"
+    r"(?:github|gitlab|bitbucket|git)\s+(?:mcp|server|integration|client|cli|api|tools?)|"
+    r"git\s+(?:repos?(?:itory|itories)?|operations?|diff|log|status|commits?)|"
+    r"github\s+(?:issues?|repos?(?:itory|itories)?|actions?|pull requests?)|"
+    r"gitlab\s+(?:issues?|repos?(?:itory|itories)?|pipelines?)|"
+    r"bitbucket\s+(?:repos?(?:itory|itories)?)|"
+    r"source control|version control|code reviews?|repository management|"
+    r"branch(?:es|ing)?|"
+    r"commits?(?!\s+(?:a\s+)?transactions?\b)"
+    r")\b"
+)
+
 _CAPABILITY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "source_code_management",
-        re.compile(
-            r"\b(pull request|pull requests|github|gitlab|bitbucket|repository|repositories|git)\b"
-        ),
+        _SCM_PATTERN,
     ),
     (
         "database",
@@ -226,11 +239,13 @@ def _derive_category(text: str) -> CategoryType:
     return "Development"
 
 
-def _extract_capabilities(text: str) -> list[str]:
+def _extract_capabilities(text: str, *, scm_text: str | None = None) -> list[str]:
     lowered = text.lower()
+    scm_lowered = _URL_RE.sub(" ", (text if scm_text is None else scm_text).lower())
     capabilities: list[str] = []
     for capability, pattern in _CAPABILITY_PATTERNS:
-        if pattern.search(lowered):
+        target = scm_lowered if capability == "source_code_management" else lowered
+        if pattern.search(target):
             capabilities.append(capability)
     return capabilities
 
@@ -285,8 +300,9 @@ def normalize_registry_entry(entry: Any) -> DiscoveredServer | None:
     transport = _derive_transport(packages, remotes, runtime)
 
     combined_text = " ".join(part for part in (registry_identifier, title, description) if part)
+    functional_text = " ".join(part for part in (title, description) if part)
     category = _derive_category(combined_text)
-    capabilities = _extract_capabilities(combined_text)
+    capabilities = _extract_capabilities(combined_text, scm_text=functional_text)
 
     if status == "deprecated":
         verified_status: VerifiedStatus = "deprecated"

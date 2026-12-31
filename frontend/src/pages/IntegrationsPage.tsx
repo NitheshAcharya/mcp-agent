@@ -1,4 +1,11 @@
-import { useMemo, useState, type ReactElement } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from 'react';
 import {
   getCategoryTone,
   getConfigurationStatusMeta,
@@ -7,6 +14,7 @@ import {
   McpServerDetailModal,
 } from '../components/mcp';
 import '../components/mcp/mcp.css';
+import '../components/workspace/workspace.css';
 import {
   Badge,
   Button,
@@ -18,10 +26,16 @@ import {
   SectionHeader,
   ServerIcon,
   Toggle,
+  type BadgeTone,
 } from '../components/ui';
 import { useAppState } from '../hooks';
-import { getErrorMessage } from '../services';
-import type { McpServer } from '../types';
+import {
+  ApiError,
+  formatTimestamp,
+  getAgentsStatus,
+  getErrorMessage,
+} from '../services';
+import type { AgentsStatusResponse, McpServer } from '../types';
 
 type IntegrationFilter = 'all' | 'enabled' | 'disabled';
 
@@ -50,6 +64,84 @@ export function IntegrationsPage(): ReactElement {
   const [pendingDisableId, setPendingDisableId] = useState<string | null>(null);
   const [busyServerId, setBusyServerId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const [agentsStatus, setAgentsStatus] = useState<AgentsStatusResponse | null>(
+    null,
+  );
+  const [agentLoading, setAgentLoading] = useState(true);
+  const [agentError, setAgentError] = useState<string | null>(null);
+  const agentAbortRef = useRef<AbortController | null>(null);
+
+  const loadAgentStatus = useCallback(async () => {
+    agentAbortRef.current?.abort();
+    const controller = new AbortController();
+    agentAbortRef.current = controller;
+
+    setAgentLoading(true);
+    setAgentError(null);
+
+    try {
+      const response = await getAgentsStatus(controller.signal);
+      if (controller.signal.aborted) return;
+      setAgentsStatus(response);
+    } catch (err) {
+      if (
+        (err instanceof ApiError && err.code === 'aborted') ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
+      setAgentError(
+        getErrorMessage(err, 'Unable to check Local Agent status.'),
+      );
+    } finally {
+      if (agentAbortRef.current === controller) {
+        agentAbortRef.current = null;
+        setAgentLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAgentStatus();
+    return () => {
+      agentAbortRef.current?.abort();
+    };
+  }, [loadAgentStatus]);
+
+  const primaryAgent = useMemo(() => {
+    if (!agentsStatus?.agents.length) return null;
+    return (
+      agentsStatus.agents.find((agent) => agent.is_connected) ??
+      agentsStatus.agents[0]
+    );
+  }, [agentsStatus]);
+
+  const primaryCapabilities = useMemo(() => {
+    if (!primaryAgent?.capabilities) return [];
+    return Object.entries(primaryAgent.capabilities)
+      .filter(([, enabled]) => Boolean(enabled))
+      .map(([name]) => name);
+  }, [primaryAgent]);
+
+  const agentBadge: { label: string; tone: BadgeTone } = useMemo(() => {
+    if (agentLoading && !agentsStatus) {
+      return { label: 'Checking…', tone: 'neutral' };
+    }
+    if (agentError) {
+      return { label: 'Unavailable', tone: 'danger' };
+    }
+    if (!agentsStatus || !agentsStatus.configured) {
+      return { label: 'Auth Not Configured', tone: 'warning' };
+    }
+    if (agentsStatus.connected_count > 0) {
+      return {
+        label: `Connected (${agentsStatus.connected_count})`,
+        tone: 'success',
+      };
+    }
+    return { label: 'Disconnected', tone: 'danger' };
+  }, [agentLoading, agentError, agentsStatus]);
 
   const attachedCount = projectIntegrations.length;
   const enabledCount = useMemo(
@@ -120,7 +212,7 @@ export function IntegrationsPage(): ReactElement {
       <div className="page-header">
         <div className="page-header-copy">
           <div className="badge-row">
-            <h1 className="page-title">Integrations</h1>
+            <h2 className="page-title">Integrations</h2>
             <Badge tone={isBackendReady ? 'info' : 'neutral'}>
               {activeProject ? `Project: ${activeProject.name}` : 'Project Scoped'}
             </Badge>
@@ -134,7 +226,10 @@ export function IntegrationsPage(): ReactElement {
           <Button
             variant="secondary"
             disabled={isRefreshing || isLoading}
-            onClick={() => void refreshAll()}
+            onClick={() => {
+              void refreshAll();
+              void loadAgentStatus();
+            }}
           >
             {isRefreshing ? 'Refreshing…' : 'Refresh'}
           </Button>
@@ -159,14 +254,85 @@ export function IntegrationsPage(): ReactElement {
         </div>
       ) : null}
 
+      {/* Phase 7: Compact Local Agent Status Card */}
+      <Card className="section-card" padding="md">
+        <div className="exec-status-card-row">
+          <div className="exec-status-card-meta">
+            <div className="badge-row">
+              <h2 className="exec-subsection-title">Local Agent Status</h2>
+              <Badge tone={agentBadge.tone}>{agentBadge.label}</Badge>
+              {primaryAgent?.agent_version ? (
+                <Badge tone="neutral">v{primaryAgent.agent_version}</Badge>
+              ) : null}
+            </div>
+
+            {agentError ? (
+              <span className="text-caption" style={{ color: 'var(--status-danger-text)' }}>
+                {agentError}
+              </span>
+            ) : primaryAgent ? (
+              <div className="exec-agent-meta">
+                <span>
+                  <strong>Agent:</strong> {primaryAgent.name}
+                </span>
+                <span>
+                  <strong>OS:</strong> {primaryAgent.os_info || 'Unknown'}
+                </span>
+                <span>
+                  <strong>Heartbeat:</strong>{' '}
+                  {primaryAgent.last_heartbeat_at
+                    ? formatTimestamp(primaryAgent.last_heartbeat_at)
+                    : 'Never'}
+                </span>
+              </div>
+            ) : (
+              <span className="text-caption text-muted">
+                {agentsStatus && !agentsStatus.configured
+                  ? 'Local Agent authentication is not configured on the backend yet.'
+                  : 'No Local Agent is currently connected. Start the Local Agent service to execute approved setup plans.'}
+              </span>
+            )}
+
+            {primaryCapabilities.length > 0 ? (
+              <div className="exec-cap-row">
+                <span className="text-caption text-muted">Capabilities:</span>
+                {primaryCapabilities.map((cap) => (
+                  <Badge key={cap} tone="info">
+                    {cap}
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="action-row">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={agentLoading}
+              onClick={() => void loadAgentStatus()}
+            >
+              {agentLoading ? 'Checking…' : 'Check Status'}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => navigate('workspace')}
+            >
+              Go to Project Execution
+            </Button>
+          </div>
+        </div>
+      </Card>
+
       <div className="callout callout-info" role="note">
         <InfoIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
         <span>
           <strong>Persisted Project Configuration:</strong> Toggling an integration
           calls <code className="text-mono">PUT</code> /{' '}
           <code className="text-mono">PATCH /projects/&#123;id&#125;/integrations</code>{' '}
-          and records an activity log entry. Local client config file syncing runs
-          in a future local-agent phase.
+          and records an activity log entry. Approved setup plans execute
+          through the Local Agent in the Project Workspace.
         </span>
       </div>
 

@@ -60,8 +60,32 @@ JOB_TYPES = (
     "config_sync",
     "health_check",
 )
-JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled")
+JOB_STATUSES = (
+    "pending",
+    "queued",
+    "agent_connected",
+    "validating",
+    "installing",
+    "configuring",
+    "verifying",
+    "completed",
+    "failed",
+    "cancelled",
+    "requires_user_action",
+    "running",
+    "succeeded",
+)
+LOCAL_AGENT_STATUSES = ("online", "offline", "busy")
 APPROVAL_STATUSES = ("not_required", "pending", "approved", "rejected")
+SETUP_PLAN_STATUSES = (
+    "draft",
+    "needs_information",
+    "under_review",
+    "approved",
+    "rejected",
+)
+SETUP_COMPLEXITIES = ("low", "medium", "high")
+INSTALLATION_METHODS = ("npm", "pypi", "docker", "remote", "unknown")
 
 
 def _utcnow() -> datetime:
@@ -156,6 +180,10 @@ class Project(Base):
         passive_deletes=True,
     )
     recommendations: Mapped[list[ProjectRecommendation]] = relationship(
+        back_populates="project",
+        passive_deletes=True,
+    )
+    setup_plans: Mapped[list[SetupPlan]] = relationship(
         back_populates="project",
         passive_deletes=True,
     )
@@ -301,6 +329,10 @@ class MCPServer(Base):
         back_populates="server",
         passive_deletes=True,
     )
+    setup_plans: Mapped[list[SetupPlan]] = relationship(
+        back_populates="server",
+        passive_deletes=True,
+    )
 
 
 class Installation(Base):
@@ -429,6 +461,68 @@ class ProjectIntegration(Base):
     installation: Mapped[Installation] = relationship(back_populates="project_integrations")
 
 
+class LocalAgent(Base):
+    """Registered local companion agent tracking capabilities and heartbeat state."""
+
+    __tablename__ = "local_agents"
+    __table_args__ = (
+        CheckConstraint("length(trim(id)) > 0", name="ck_local_agents_id_nonempty"),
+        CheckConstraint(
+            f"status IN ({_sql_in(LOCAL_AGENT_STATUSES)})",
+            name="ck_local_agents_status",
+        ),
+        Index("idx_local_agents_status", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    status: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="offline",
+        server_default="offline",
+    )
+    agent_version: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default="",
+    )
+    os_info: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    capabilities: Mapped[dict[str, Any]] = mapped_column(
+        PortableJSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    connected_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+        onupdate=_utcnow,
+        server_default=func.now(),
+    )
+
+    execution_jobs: Mapped[list[ExecutionJob]] = relationship(
+        back_populates="agent",
+        passive_deletes=True,
+    )
+
+
 class ExecutionJob(Base):
     """Historical and queued execution job metadata (retained with NULL project_id on delete)."""
 
@@ -440,7 +534,14 @@ class ExecutionJob(Base):
             f"approval_status IN ({_sql_in(APPROVAL_STATUSES)})",
             name="ck_execution_jobs_approval_status",
         ),
+        CheckConstraint(
+            "progress_pct >= 0 AND progress_pct <= 100",
+            name="ck_execution_jobs_progress_pct",
+        ),
         Index("idx_execution_jobs_project_id", "project_id"),
+        Index("idx_execution_jobs_setup_plan_id", "setup_plan_id"),
+        Index("idx_execution_jobs_server_id", "server_id"),
+        Index("idx_execution_jobs_agent_id", "agent_id"),
         Index("idx_execution_jobs_status", "status"),
         Index("idx_execution_jobs_created_at", text("created_at DESC")),
     )
@@ -455,6 +556,21 @@ class ExecutionJob(Base):
         ForeignKey("projects.id", ondelete="SET NULL"),
         nullable=True,
     )
+    setup_plan_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("setup_plans.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    server_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("mcp_servers.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    agent_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey("local_agents.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     job_type: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(
         Text,
@@ -467,6 +583,38 @@ class ExecutionJob(Base):
         nullable=False,
         default="pending",
         server_default="pending",
+    )
+    current_step: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default="",
+    )
+    progress_pct: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+    logs: Mapped[list[dict[str, Any]]] = mapped_column(
+        PortableJSON,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
+    )
+    error_message: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default="",
+    )
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
     result: Mapped[dict[str, Any]] = mapped_column(
         PortableJSON,
@@ -489,6 +637,9 @@ class ExecutionJob(Base):
     )
 
     project: Mapped[Project | None] = relationship(back_populates="execution_jobs")
+    agent: Mapped[LocalAgent | None] = relationship(back_populates="execution_jobs")
+    setup_plan: Mapped[SetupPlan | None] = relationship("SetupPlan")
+    server: Mapped[MCPServer | None] = relationship("MCPServer")
 
 
 class ActivityLog(Base):
@@ -578,6 +729,10 @@ class ProjectAnalysis(Base):
 
     project: Mapped[Project] = relationship(back_populates="analyses")
     recommendations: Mapped[list[ProjectRecommendation]] = relationship(
+        back_populates="analysis",
+        passive_deletes=True,
+    )
+    setup_plans: Mapped[list[SetupPlan]] = relationship(
         back_populates="analysis",
         passive_deletes=True,
     )
@@ -674,3 +829,115 @@ class ProjectRecommendation(Base):
     project: Mapped[Project] = relationship(back_populates="recommendations")
     analysis: Mapped[ProjectAnalysis | None] = relationship(back_populates="recommendations")
     server: Mapped[MCPServer] = relationship(back_populates="recommendations")
+
+
+class SetupPlan(Base):
+    """Validated, read-only MCP setup plan and human approval record per project/server."""
+
+    __tablename__ = "setup_plans"
+    __table_args__ = (
+        UniqueConstraint("project_id", "server_id", name="uq_setup_plans_project_server"),
+        CheckConstraint(
+            f"status IN ({_sql_in(SETUP_PLAN_STATUSES)})",
+            name="ck_setup_plans_status",
+        ),
+        CheckConstraint(
+            f"setup_complexity IN ({_sql_in(SETUP_COMPLEXITIES)})",
+            name="ck_setup_plans_complexity",
+        ),
+        CheckConstraint(
+            f"installation_method IN ({_sql_in(INSTALLATION_METHODS)})",
+            name="ck_setup_plans_installation_method",
+        ),
+        Index("idx_setup_plans_project_id", "project_id"),
+        Index("idx_setup_plans_status", "status"),
+        Index("idx_setup_plans_updated_at", text("updated_at DESC")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    server_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("mcp_servers.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    analysis_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("project_analyses.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    status: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="draft",
+        server_default="draft",
+    )
+    setup_complexity: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="medium",
+        server_default="medium",
+    )
+    installation_method: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="unknown",
+        server_default="unknown",
+    )
+    plan_data: Mapped[dict[str, Any]] = mapped_column(
+        PortableJSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    user_config: Mapped[dict[str, Any]] = mapped_column(
+        PortableJSON,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    approval_history: Mapped[list[dict[str, Any]]] = mapped_column(
+        PortableJSON,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
+    )
+    approval_notes: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default="",
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    rejected_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=_utcnow,
+        onupdate=_utcnow,
+        server_default=func.now(),
+    )
+
+    project: Mapped[Project] = relationship(back_populates="setup_plans")
+    server: Mapped[MCPServer] = relationship(back_populates="setup_plans")
+    analysis: Mapped[ProjectAnalysis | None] = relationship(back_populates="setup_plans")

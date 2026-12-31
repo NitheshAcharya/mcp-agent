@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -700,6 +701,13 @@ def test_analyze_and_list_persists_across_fresh_session(sqlite_engine: Engine) -
         assert first_body["project_id"] == project_id
         assert first_body["provider"] == "openai"
         assert first_body["model_name"] == "gpt-4o-mini"
+
+        # Backdate the first row so ordering stays deterministic even on fast Windows clock ticks.
+        with sessionmaker(bind=sqlite_engine, future=True)() as seed_db:
+            first_row = seed_db.get(ProjectAnalysis, uuid.UUID(first_body["id"]))
+            assert first_row is not None
+            first_row.created_at = first_row.created_at - timedelta(seconds=5)
+            seed_db.commit()
 
         second = client.post(
             f"{API}/projects/{project_id}/analyze",

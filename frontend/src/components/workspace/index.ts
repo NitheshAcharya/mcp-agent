@@ -1,5 +1,13 @@
 export { ActivityFeed, type ActivityFeedProps } from './ActivityFeed';
 export {
+  ExecutionConfirmModal,
+  type ExecutionConfirmModalProps,
+} from './ExecutionConfirmModal';
+export {
+  ExecutionPanel,
+  type ExecutionPanelProps,
+} from './ExecutionPanel';
+export {
   FutureCapabilityPanel,
   type FutureCapabilityPanelProps,
   type FutureSlotItem,
@@ -17,3 +25,11 @@ export {
   RequirementAnalysisPanel,
   type RequirementAnalysisPanelProps,
 } from './RequirementAnalysisPanel';
+export {
+  SetupPlanDetailModal,
+  type SetupPlanDetailModalProps,
+} from './SetupPlanDetailModal';
+export {
+  SetupPlansPanel,
+  type SetupPlansPanelProps,
+} from './SetupPlansPanel';

@@ -963,3 +963,120 @@ def test_migration_0003_and_schema_sql_parity_and_rls() -> None:
 
     # Verify JSON valid serialization helper was not broken in test expectations.
     assert json.loads('{"ok": true}')["ok"] is True
+
+
+# ---------------------------------------------------------------------------
+# 6. Regression tests: SCM capability inference & OpenAPI operation IDs
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("identifier", "title", "description", "expected_capability"),
+    [
+        (
+            "io.github.example/postgres-mcp",
+            "PostgreSQL MCP Server",
+            "Inspect schemas and execute SQL queries. Hosted on GitHub.",
+            "database",
+        ),
+        (
+            "io.github.example/sqlite-mcp",
+            "SQLite MCP Server",
+            "Query local SQLite databases and commit transactions safely.",
+            "database",
+        ),
+        (
+            "io.github.example/figma-context-mcp",
+            "Figma Context MCP",
+            "Read Figma frames and design tokens. Source code on GitHub (https://github.com/example/figma-mcp).",
+            "design_integration",
+        ),
+        (
+            "io.github.example/notion-mcp",
+            "Notion MCP Server",
+            "Search and update Notion docs. Open source repository on GitHub.",
+            "documentation",
+        ),
+        (
+            "io.github.example/linear-mcp",
+            "Linear MCP Server",
+            "Manage Linear issues and tickets. Available at github.com/example/linear-mcp.",
+            "issue_tracking",
+        ),
+        (
+            "io.github.example/github-name-only",
+            "",
+            "",
+            None,
+        ),
+    ],
+)
+def test_normalizer_avoids_scm_false_positives_for_github_hosted_servers(
+    identifier: str,
+    title: str,
+    description: str,
+    expected_capability: str | None,
+) -> None:
+    entry = normalize_registry_entry(
+        _make_registry_entry(
+            name=identifier,
+            title=title,
+            description=description,
+            repository_url="https://github.com/example/repo",
+            package_id="@example/pkg",
+        )
+    )
+    assert entry is not None
+    assert "source_code_management" not in entry.capabilities
+    if expected_capability is not None:
+        assert expected_capability in entry.capabilities
+
+
+@pytest.mark.parametrize(
+    ("identifier", "title", "description"),
+    [
+        ("io.github.github/github-mcp-server", "GitHub MCP Server", "Interact with GitHub."),
+        ("io.example/repo-tool", "Repo Inspector", "Inspect repositories, pull requests, issues"),
+        ("io.example/git-ops", "Git Helper", "Perform git repository operations and branches."),
+        ("io.example/scm-helper", "Code Review Tool", "Automate source control and code reviews."),
+        ("io.example/gh-actions", "CI Helper", "Manage GitHub Actions workflows and repositories."),
+        ("io.example/repo-admin", "Repo Admin", "Repository management for engineering teams."),
+    ],
+)
+def test_normalizer_preserves_genuine_scm_capability_detection(
+    identifier: str,
+    title: str,
+    description: str,
+) -> None:
+    entry = normalize_registry_entry(
+        _make_registry_entry(
+            name=identifier,
+            title=title,
+            description=description,
+            package_id="@example/scm",
+        )
+    )
+    assert entry is not None
+    assert "source_code_management" in entry.capabilities
+
+
+def test_openapi_has_no_duplicate_operation_ids_and_both_routes_work(
+    sqlite_engine: Engine,
+) -> None:
+    import warnings
+
+    app = create_app()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        schema = app.openapi()
+
+    duplicate_warnings = [
+        str(w.message) for w in caught if "duplicate operation id" in str(w.message).lower()
+    ]
+    assert duplicate_warnings == []
+    assert "/api/v1/mcp/servers" in schema["paths"]
+    assert "/api/v1/mcp-servers" not in schema["paths"]
+
+    with TestClient(app) as test_client:
+        assert test_client.get("/api/v1/mcp/servers").status_code == 200
+        assert test_client.get("/api/v1/mcp-servers").status_code == 200

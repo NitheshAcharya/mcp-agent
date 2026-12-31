@@ -2,14 +2,33 @@
 
 from fastapi import APIRouter
 
-from app.api.v1 import activity, ai, health, integrations, jobs, mcp_servers, projects
+from app.api.v1 import (
+    activity,
+    agents,
+    ai,
+    execution_jobs,
+    health,
+    integrations,
+    jobs,
+    mcp_servers,
+    projects,
+    setup_plans,
+)
 
 api_router = APIRouter()
 api_router.include_router(health.router, tags=["health"])
 api_router.include_router(projects.router, prefix="/projects", tags=["projects"])
 api_router.include_router(integrations.router, prefix="/projects", tags=["integrations"])
-api_router.include_router(mcp_servers.router, prefix="/mcp-servers", tags=["mcp-servers"])
+api_router.include_router(
+    mcp_servers.router,
+    prefix="/mcp-servers",
+    tags=["mcp-servers"],
+    include_in_schema=False,
+)
 api_router.include_router(mcp_servers.router, prefix="/mcp/servers", tags=["mcp-servers"])
 api_router.include_router(jobs.router, prefix="/jobs", tags=["jobs"])
+api_router.include_router(execution_jobs.router, prefix="/execution-jobs", tags=["execution-jobs"])
+api_router.include_router(agents.router, prefix="/agents", tags=["agents"])
 api_router.include_router(activity.router, prefix="/activity", tags=["activity"])
 api_router.include_router(ai.router, prefix="/ai", tags=["ai"])
+api_router.include_router(setup_plans.router, prefix="/setup-plans", tags=["setup-plans"])

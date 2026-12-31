@@ -22,19 +22,24 @@ from app.core.errors import (
     ResourceNotFoundError,
 )
 from app.models.entities import (
+    JOB_STATUSES,
+    LOCAL_AGENT_STATUSES,
     MCP_CATEGORIES,
     MCP_MATCH_TYPES,
     MCP_RUNTIMES,
     MCP_TRANSPORTS,
     MCP_VERIFIED_STATUSES,
+    SETUP_PLAN_STATUSES,
     ActivityLog,
     ExecutionJob,
     Installation,
+    LocalAgent,
     MCPServer,
     Project,
     ProjectAnalysis,
     ProjectIntegration,
     ProjectRecommendation,
+    SetupPlan,
 )
 
 logger = logging.getLogger(__name__)
@@ -846,6 +851,316 @@ def get_job(db: Session, job_id: uuid.UUID | str) -> ExecutionJob:
 
 
 # ---------------------------------------------------------------------------
+# Local Agents & Phase 7 Execution Jobs
+# ---------------------------------------------------------------------------
+
+
+def list_local_agents(db: Session) -> list[LocalAgent]:
+    stmt = select(LocalAgent).order_by(LocalAgent.updated_at.desc(), LocalAgent.id.asc())
+    with _translate_db_errors(db, "list_local_agents"):
+        return list(db.execute(stmt).scalars().all())
+
+
+def get_local_agent(db: Session, agent_id: str) -> LocalAgent | None:
+    cleaned = str(agent_id).strip()
+    if not cleaned:
+        return None
+    stmt = select(LocalAgent).where(LocalAgent.id == cleaned)
+    with _translate_db_errors(db, "get_local_agent"):
+        return db.execute(stmt).scalar_one_or_none()
+
+
+def upsert_local_agent(
+    db: Session,
+    *,
+    agent_id: str,
+    name: str = "",
+    status: str = "online",
+    agent_version: str = "",
+    os_info: str = "",
+    capabilities: Mapping[str, Any] | None = None,
+    connected_at: datetime | None = None,
+    last_heartbeat_at: datetime | None = None,
+) -> LocalAgent:
+    cleaned_id = str(agent_id).strip()
+    if not cleaned_id:
+        raise BadRequestError("agent_id must not be empty.")
+    if status not in LOCAL_AGENT_STATUSES:
+        raise BadRequestError(f"Invalid local agent status '{status}'.")
+
+    now = datetime.now(UTC)
+    safe_capabilities = (
+        _sanitize_install_metadata(dict(capabilities))
+        if isinstance(capabilities, Mapping)
+        else {}
+    )
+    resolved_connected = connected_at or now
+    resolved_heartbeat = last_heartbeat_at or now
+
+    with _translate_db_errors(db, "upsert_local_agent"):
+        agent = db.execute(select(LocalAgent).where(LocalAgent.id == cleaned_id)).scalar_one_or_none()
+        if agent is None:
+            agent = LocalAgent(
+                id=cleaned_id,
+                name=str(name).strip(),
+                status=status,
+                agent_version=str(agent_version).strip(),
+                os_info=str(os_info).strip(),
+                capabilities=safe_capabilities,
+                connected_at=resolved_connected,
+                last_heartbeat_at=resolved_heartbeat,
+            )
+            db.add(agent)
+        else:
+            if name:
+                agent.name = str(name).strip()
+            agent.status = status
+            if agent_version:
+                agent.agent_version = str(agent_version).strip()
+            if os_info:
+                agent.os_info = str(os_info).strip()
+            if isinstance(capabilities, Mapping):
+                agent.capabilities = safe_capabilities
+            agent.connected_at = resolved_connected
+            agent.last_heartbeat_at = resolved_heartbeat
+            db.add(agent)
+
+        db.commit()
+        db.refresh(agent)
+        return agent
+
+
+def update_local_agent_heartbeat(
+    db: Session,
+    agent_id: str,
+    *,
+    heartbeat_at: datetime | None = None,
+    status: str | None = None,
+) -> LocalAgent | None:
+    cleaned_id = str(agent_id).strip()
+    if not cleaned_id:
+        return None
+    if status is not None and status not in LOCAL_AGENT_STATUSES:
+        raise BadRequestError(f"Invalid local agent status '{status}'.")
+
+    now = heartbeat_at or datetime.now(UTC)
+    with _translate_db_errors(db, "update_local_agent_heartbeat"):
+        agent = db.execute(select(LocalAgent).where(LocalAgent.id == cleaned_id)).scalar_one_or_none()
+        if agent is None:
+            return None
+        agent.last_heartbeat_at = now
+        if status is not None:
+            agent.status = status
+        elif agent.status == "offline":
+            agent.status = "online"
+        db.add(agent)
+        db.commit()
+        db.refresh(agent)
+        return agent
+
+
+def set_local_agent_status(
+    db: Session,
+    agent_id: str,
+    status: str,
+) -> LocalAgent | None:
+    cleaned_id = str(agent_id).strip()
+    if not cleaned_id:
+        return None
+    if status not in LOCAL_AGENT_STATUSES:
+        raise BadRequestError(f"Invalid local agent status '{status}'.")
+
+    with _translate_db_errors(db, "set_local_agent_status"):
+        agent = db.execute(select(LocalAgent).where(LocalAgent.id == cleaned_id)).scalar_one_or_none()
+        if agent is None:
+            return None
+        agent.status = status
+        db.add(agent)
+        db.commit()
+        db.refresh(agent)
+        return agent
+
+
+def create_execution_job(
+    db: Session,
+    *,
+    project_id: uuid.UUID | str,
+    job_type: str = "installation",
+    status: str = "queued",
+    approval_status: str = "approved",
+    setup_plan_id: uuid.UUID | str | None = None,
+    server_id: uuid.UUID | str | None = None,
+    agent_id: str | None = None,
+    current_step: str = "",
+    progress_pct: int = 0,
+    result: Mapping[str, Any] | None = None,
+    activity_event_type: str | None = "execution_job_created",
+    activity_description: str | None = None,
+    activity_metadata: Mapping[str, Any] | None = None,
+) -> ExecutionJob:
+    if status not in JOB_STATUSES:
+        raise BadRequestError(f"Invalid execution job status '{status}'.")
+    pid = _normalize_uuid(project_id, "project")
+    resolved_plan_id = (
+        _normalize_uuid(setup_plan_id, "setup plan") if setup_plan_id is not None else None
+    )
+    resolved_server_id = _normalize_uuid(server_id, "server") if server_id is not None else None
+    clamped_progress = max(0, min(100, int(progress_pct)))
+
+    job = ExecutionJob(
+        project_id=pid,
+        setup_plan_id=resolved_plan_id,
+        server_id=resolved_server_id,
+        agent_id=str(agent_id).strip() if agent_id else None,
+        job_type=job_type,
+        status=status,
+        approval_status=approval_status,
+        current_step=current_step,
+        progress_pct=clamped_progress,
+        logs=[],
+        error_message="",
+        result=dict(result) if isinstance(result, Mapping) else {},
+    )
+    with _translate_db_errors(db, "create_execution_job"):
+        db.add(job)
+        db.flush()
+        if activity_event_type:
+            meta: dict[str, Any] = {
+                "job_id": str(job.id),
+                "setup_plan_id": str(resolved_plan_id) if resolved_plan_id else None,
+                "server_id": str(resolved_server_id) if resolved_server_id else None,
+                "agent_id": job.agent_id,
+                "status": job.status,
+            }
+            if activity_metadata:
+                meta.update(dict(activity_metadata))
+            _record_activity(
+                db,
+                project_id=pid,
+                event_type=activity_event_type,
+                description=activity_description or f"Created execution job '{job.id}'.",
+                metadata=meta,
+            )
+        db.commit()
+        db.refresh(job)
+        return job
+
+
+def update_execution_job_progress(
+    db: Session,
+    job_id: uuid.UUID | str,
+    *,
+    status: str | None = None,
+    agent_id: str | None = None,
+    current_step: str | None = None,
+    progress_pct: int | None = None,
+    log_entry: Mapping[str, Any] | None = None,
+    error_message: str | None = None,
+    result_patch: Mapping[str, Any] | None = None,
+    started_at: datetime | None = None,
+    completed_at: datetime | None = None,
+    activity_event_type: str | None = None,
+    activity_description: str | None = None,
+    activity_metadata: Mapping[str, Any] | None = None,
+) -> ExecutionJob:
+    jid = _normalize_uuid(job_id, "job")
+    if status is not None and status not in JOB_STATUSES:
+        raise BadRequestError(f"Invalid execution job status '{status}'.")
+
+    with _translate_db_errors(db, "update_execution_job_progress"):
+        job = db.execute(select(ExecutionJob).where(ExecutionJob.id == jid)).scalar_one_or_none()
+        if job is None:
+            raise ResourceNotFoundError("Execution job not found.")
+
+        if status is not None:
+            job.status = status
+        if agent_id is not None and job.agent_id is None:
+            job.agent_id = agent_id
+        if current_step is not None:
+            job.current_step = current_step
+        if progress_pct is not None:
+            job.progress_pct = max(0, min(100, int(progress_pct)))
+        if log_entry is not None:
+            logs = list(job.logs or [])
+            logs.append(dict(log_entry))
+            job.logs = logs
+        if error_message is not None:
+            job.error_message = error_message
+        if result_patch:
+            merged_result = dict(job.result or {})
+            merged_result.update(dict(result_patch))
+            job.result = merged_result
+        if started_at is not None and job.started_at is None:
+            job.started_at = started_at
+        if completed_at is not None:
+            job.completed_at = completed_at
+
+        db.add(job)
+        if activity_event_type:
+            meta: dict[str, Any] = {
+                "job_id": str(job.id),
+                "setup_plan_id": str(job.setup_plan_id) if job.setup_plan_id else None,
+                "server_id": str(job.server_id) if job.server_id else None,
+                "agent_id": job.agent_id,
+                "status": job.status,
+            }
+            if activity_metadata:
+                meta.update(dict(activity_metadata))
+            _record_activity(
+                db,
+                project_id=job.project_id,
+                event_type=activity_event_type,
+                description=activity_description or f"Execution job '{job.id}' updated.",
+                metadata=meta,
+            )
+        db.commit()
+        db.refresh(job)
+        return job
+
+
+def mark_installation_and_integration_completed(
+    db: Session,
+    *,
+    project_id: uuid.UUID | str,
+    server_id: uuid.UUID | str,
+    installed_version: str | None = None,
+    device_id: str | None = None,
+) -> None:
+    """Upsert installation as installed and project_integration as configured (no secrets)."""
+    pid = _normalize_uuid(project_id, "project")
+    sid = _normalize_uuid(server_id, "server")
+    installation = get_or_create_installation(db, sid, device_id=device_id)
+
+    with _translate_db_errors(db, "mark_installation_and_integration_completed"):
+        installation.installation_status = "installed"
+        if installed_version and str(installed_version).strip():
+            installation.installed_version = str(installed_version).strip()
+        db.add(installation)
+        db.flush()
+
+        existing = db.execute(
+            select(ProjectIntegration).where(
+                ProjectIntegration.project_id == pid,
+                ProjectIntegration.installation_id == installation.id,
+            )
+        ).scalar_one_or_none()
+        if existing is None:
+            db.add(
+                ProjectIntegration(
+                    project_id=pid,
+                    installation_id=installation.id,
+                    enabled=True,
+                    permissions={},
+                    configuration_status="configured",
+                )
+            )
+        else:
+            existing.configuration_status = "configured"
+            db.add(existing)
+        db.commit()
+
+
+# ---------------------------------------------------------------------------
 # Project Analyses
 # ---------------------------------------------------------------------------
 
@@ -919,6 +1234,242 @@ def list_project_analyses(
     )
     with _translate_db_errors(db, "list_project_analyses"):
         return list(db.execute(stmt).scalars().all())
+
+
+# ---------------------------------------------------------------------------
+# Setup Plans (Phase 6)
+# ---------------------------------------------------------------------------
+
+
+def _load_setup_plan_with_server(db: Session, plan_id: uuid.UUID) -> SetupPlan:
+    stmt = (
+        select(SetupPlan)
+        .options(joinedload(SetupPlan.server))
+        .where(SetupPlan.id == plan_id)
+    )
+    plan = db.execute(stmt).scalar_one_or_none()
+    if plan is None:
+        raise ResourceNotFoundError("Setup plan not found.")
+    return plan
+
+
+def upsert_setup_plan(
+    db: Session,
+    *,
+    project_id: uuid.UUID | str,
+    server_id: uuid.UUID | str,
+    analysis_id: uuid.UUID | str | None,
+    status: str,
+    setup_complexity: str,
+    installation_method: str,
+    plan_data: Mapping[str, Any],
+    user_config: Mapping[str, Any],
+    history_entry: Mapping[str, Any],
+) -> SetupPlan:
+    """Create or regenerate a setup plan on ``(project_id, server_id)``.
+
+    Clears prior approval/rejection timestamps and notes when regenerating,
+    appends ``history_entry`` to ``approval_history``, and records a safe
+    activity log entry without secret values.
+    """
+    project = get_project(db, project_id)
+    server = get_mcp_server(db, server_id)
+    resolved_analysis_id = (
+        _normalize_uuid(analysis_id, "analysis") if analysis_id is not None else None
+    )
+    entry = dict(history_entry)
+
+    stmt = select(SetupPlan).where(
+        SetupPlan.project_id == project.id,
+        SetupPlan.server_id == server.id,
+    )
+    with _translate_db_errors(db, "upsert_setup_plan"):
+        existing = db.execute(stmt).scalar_one_or_none()
+        if existing is None:
+            plan = SetupPlan(
+                project_id=project.id,
+                server_id=server.id,
+                analysis_id=resolved_analysis_id,
+                status=status,
+                setup_complexity=setup_complexity,
+                installation_method=installation_method,
+                plan_data=dict(plan_data),
+                user_config=dict(user_config),
+                approval_history=[entry],
+                approval_notes="",
+                approved_at=None,
+                rejected_at=None,
+            )
+            db.add(plan)
+            db.flush()
+            event_type = "setup_plan_generated"
+            description = f"Generated setup plan for '{server.name}' in project '{project.name}'."
+            target_id = plan.id
+        else:
+            if entry.get("action") == "created":
+                entry["action"] = "regenerated"
+            history = list(existing.approval_history or [])
+            history.append(entry)
+            existing.analysis_id = resolved_analysis_id
+            existing.status = status
+            existing.setup_complexity = setup_complexity
+            existing.installation_method = installation_method
+            existing.plan_data = dict(plan_data)
+            existing.user_config = dict(user_config)
+            existing.approval_history = history
+            existing.approval_notes = ""
+            existing.approved_at = None
+            existing.rejected_at = None
+            db.add(existing)
+            db.flush()
+            event_type = "setup_plan_regenerated"
+            description = f"Regenerated setup plan for '{server.name}' in project '{project.name}'."
+            target_id = existing.id
+
+        _record_activity(
+            db,
+            project_id=project.id,
+            event_type=event_type,
+            description=description,
+            metadata={
+                "plan_id": str(target_id),
+                "server_id": str(server.id),
+                "server_name": server.name,
+                "analysis_id": str(resolved_analysis_id) if resolved_analysis_id else None,
+                "status": status,
+                "setup_complexity": setup_complexity,
+                "installation_method": installation_method,
+            },
+        )
+        db.commit()
+        return _load_setup_plan_with_server(db, target_id)
+
+
+def list_setup_plans_for_project(
+    db: Session,
+    project_id: uuid.UUID | str,
+    status: str | None = None,
+) -> list[SetupPlan]:
+    """Return setup plans for a project ordered by ``updated_at DESC``."""
+    project = get_project(db, project_id)
+    stmt = (
+        select(SetupPlan)
+        .options(joinedload(SetupPlan.server))
+        .where(SetupPlan.project_id == project.id)
+    )
+    if status is not None:
+        if status not in SETUP_PLAN_STATUSES:
+            raise BadRequestError(f"Invalid setup plan status '{status}'.")
+        stmt = stmt.where(SetupPlan.status == status)
+    stmt = stmt.order_by(SetupPlan.updated_at.desc(), SetupPlan.id.desc())
+
+    with _translate_db_errors(db, "list_setup_plans_for_project"):
+        return list(db.execute(stmt).scalars().unique().all())
+
+
+def get_setup_plan(db: Session, plan_id: uuid.UUID | str) -> SetupPlan:
+    """Fetch a single setup plan by ID with its ``server`` eager-loaded."""
+    pid = _normalize_uuid(plan_id, "setup plan")
+    with _translate_db_errors(db, "get_setup_plan"):
+        return _load_setup_plan_with_server(db, pid)
+
+
+def save_setup_plan_edit(
+    db: Session,
+    plan_id: uuid.UUID | str,
+    *,
+    plan_data: Mapping[str, Any],
+    user_config: Mapping[str, Any],
+    status: str,
+    setup_complexity: str,
+    history_entry: Mapping[str, Any],
+) -> SetupPlan:
+    """Persist validated non-secret edits and invalidate any prior approval/rejection."""
+    pid = _normalize_uuid(plan_id, "setup plan")
+    with _translate_db_errors(db, "save_setup_plan_edit"):
+        plan = _load_setup_plan_with_server(db, pid)
+        history = list(plan.approval_history or [])
+        history.append(dict(history_entry))
+        plan.plan_data = dict(plan_data)
+        plan.user_config = dict(user_config)
+        plan.status = status
+        plan.setup_complexity = setup_complexity
+        plan.approval_history = history
+        plan.approved_at = None
+        plan.rejected_at = None
+        db.add(plan)
+        db.flush()
+
+        _record_activity(
+            db,
+            project_id=plan.project_id,
+            event_type="setup_plan_updated",
+            description=f"Updated setup plan configuration for '{plan.server.name}'.",
+            metadata={
+                "plan_id": str(plan.id),
+                "server_id": str(plan.server_id),
+                "server_name": plan.server.name,
+                "status": status,
+                "setup_complexity": setup_complexity,
+                "edited_keys": sorted(str(k) for k in user_config),
+            },
+        )
+        db.commit()
+        return _load_setup_plan_with_server(db, plan.id)
+
+
+def record_setup_plan_decision(
+    db: Session,
+    plan_id: uuid.UUID | str,
+    *,
+    status: str,
+    notes: str,
+    history_entry: Mapping[str, Any],
+) -> SetupPlan:
+    """Record a human approval or rejection without installing or executing anything."""
+    if status not in {"approved", "rejected"}:
+        raise BadRequestError("Setup plan decision status must be 'approved' or 'rejected'.")
+    pid = _normalize_uuid(plan_id, "setup plan")
+    now = datetime.now(UTC)
+
+    with _translate_db_errors(db, "record_setup_plan_decision"):
+        plan = _load_setup_plan_with_server(db, pid)
+        history = list(plan.approval_history or [])
+        history.append(dict(history_entry))
+        plan.status = status
+        plan.approval_notes = notes
+        plan.approval_history = history
+        if status == "approved":
+            plan.approved_at = now
+            plan.rejected_at = None
+            event_type = "setup_plan_approved"
+            description = (
+                f"Approved setup plan for '{plan.server.name}' "
+                "(no installation executed in Phase 6)."
+            )
+        else:
+            plan.rejected_at = now
+            plan.approved_at = None
+            event_type = "setup_plan_rejected"
+            description = f"Rejected setup plan for '{plan.server.name}'."
+        db.add(plan)
+        db.flush()
+
+        _record_activity(
+            db,
+            project_id=plan.project_id,
+            event_type=event_type,
+            description=description,
+            metadata={
+                "plan_id": str(plan.id),
+                "server_id": str(plan.server_id),
+                "server_name": plan.server.name,
+                "status": status,
+                "installation_method": plan.installation_method,
+            },
+        )
+        db.commit()
+        return _load_setup_plan_with_server(db, plan.id)
 
 
 # ---------------------------------------------------------------------------

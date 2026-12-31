@@ -143,7 +143,7 @@ export function McpDiscoverPage(): ReactElement {
       <div className="page-header">
         <div className="page-header-copy">
           <div className="badge-row">
-            <h1 className="page-title">MCP Discover</h1>
+            <h2 className="page-title">MCP Discover</h2>
             <Badge tone={isBackendReady ? 'success' : 'neutral'}>
               {isBackendReady ? 'PostgreSQL Catalog' : 'Offline'}
             </Badge>
@@ -165,9 +165,14 @@ export function McpDiscoverPage(): ReactElement {
         </div>
         <div className="page-header-actions">
           {activeProject ? (
-            <Button variant="primary" onClick={() => navigate('workspace')}>
-              View Project Recommendations
-            </Button>
+            <>
+              <Button variant="primary" onClick={() => navigate('workspace')}>
+                View Project Recommendations
+              </Button>
+              <Button variant="secondary" onClick={() => navigate('workspace')}>
+                Setup Plans
+              </Button>
+            </>
           ) : null}
           <Button
             variant="secondary"
