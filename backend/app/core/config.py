@@ -30,11 +30,17 @@ class Settings(BaseSettings):
     # Default local device identifier used for single-machine installations
     default_device_id: str = "local-dev"
 
-    # AI Providers (local Ollama and cloud OpenAI-compatible)
-    ai_default_provider: str = "ollama"
+    # AI Providers (local Ollama and cloud Groq / Google Gemini / OpenAI-compatible)
+    ai_default_provider: str = "groq"
     ai_request_timeout_seconds: float = 60.0
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_default_model: str = "qwen2.5-coder:7b"
+    groq_api_key: str = Field(default="", repr=False)
+    groq_default_model: str = "llama-3.3-70b-versatile"
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    gemini_api_key: str = Field(default="", repr=False)
+    gemini_default_model: str = "gemini-2.5-flash"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     openai_api_key: str = Field(default="", repr=False)
     openai_default_model: str = "gpt-4o-mini"
     openai_base_url: str = ""
@@ -55,6 +61,23 @@ class Settings(BaseSettings):
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
     @property
+    def effective_groq_api_key(self) -> str:
+        """Return GROQ_API_KEY or reuse OPENAI_API_KEY when configured for Groq."""
+        if self.groq_api_key.strip():
+            return self.groq_api_key.strip()
+        if "groq.com" in self.openai_base_url.lower() or self.ai_default_provider.strip().lower() == "groq":
+            return self.openai_api_key.strip()
+        return ""
+
+    @property
+    def is_groq_configured(self) -> bool:
+        return bool(self.effective_groq_api_key)
+
+    @property
+    def is_gemini_configured(self) -> bool:
+        return bool(self.gemini_api_key.strip())
+
+    @property
     def is_openai_configured(self) -> bool:
         return bool(self.openai_api_key.strip())
 
@@ -63,10 +86,15 @@ class Settings(BaseSettings):
         return bool(self.local_agent_token.strip())
 
     def __repr__(self) -> str:
+        groq_state = "<configured>" if self.is_groq_configured else "<unset>"
+        gemini_state = "<configured>" if self.is_gemini_configured else "<unset>"
         openai_state = "<configured>" if self.is_openai_configured else "<unset>"
         agent_token_state = "<configured>" if self.is_local_agent_auth_configured else "<unset>"
         return (
             f"Settings(app_env={self.app_env!r}, "
+            f"ai_default_provider={self.ai_default_provider!r}, "
+            f"groq_api_key={groq_state}, "
+            f"gemini_api_key={gemini_state}, "
             f"openai_api_key={openai_state}, "
             f"local_agent_token={agent_token_state})"
         )

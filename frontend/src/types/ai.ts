@@ -1,4 +1,4 @@
-export type AiProviderId = 'ollama' | 'openai';
+export type AiProviderId = 'groq' | 'gemini' | 'ollama' | 'openai';
 
 export type ProviderType = 'local' | 'cloud';
 

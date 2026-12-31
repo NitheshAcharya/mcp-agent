@@ -3,20 +3,21 @@
 from collections.abc import Callable
 
 from app.ai.providers.base import AIProvider
+from app.ai.providers.gemini_provider import GeminiProvider
+from app.ai.providers.groq_provider import GroqProvider
 from app.ai.providers.ollama import OllamaProvider
 from app.ai.providers.openai_provider import OpenAIProvider
 from app.core.config import settings
 from app.core.errors import ProviderNotFoundError
 
 _PROVIDER_BUILDERS: dict[str, Callable[[], AIProvider]] = {
+    GroqProvider.provider_id: GroqProvider,
+    GeminiProvider.provider_id: GeminiProvider,
     OllamaProvider.provider_id: OllamaProvider,
     OpenAIProvider.provider_id: OpenAIProvider,
 }
 
-# Aliases for OpenAI-compatible cloud providers configured via OPENAI_BASE_URL.
-_PROVIDER_ALIASES: dict[str, str] = {
-    "groq": OpenAIProvider.provider_id,
-}
+_PROVIDER_ALIASES: dict[str, str] = {}
 
 
 def resolve_provider_id(provider_id: str | None = None) -> str:

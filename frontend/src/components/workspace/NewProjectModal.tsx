@@ -1,6 +1,11 @@
 import { useEffect, useId, useState, type FormEvent, type ReactElement } from 'react';
 import { useAppState } from '../../hooks';
-import { getErrorMessage, PROJECT_TYPE_OPTIONS } from '../../services';
+import {
+  analyzeProject,
+  discoverMcpServers,
+  getErrorMessage,
+  PROJECT_TYPE_OPTIONS,
+} from '../../services';
 import type { ProjectType } from '../../types';
 import { Button, Input, Modal, Select, Textarea } from '../ui';
 
@@ -45,15 +50,29 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps): ReactE
     setIsSubmitting(true);
 
     const trimmedPrompt = initialPrompt.trim();
+    const trimmedDesc = description.trim();
+    const analysisPrompt =
+      trimmedPrompt ||
+      trimmedDesc ||
+      `Build a ${projectType.replace('_', ' ')} project named ${trimmedName}`;
+
     try {
-      await createProject({
+      const created = await createProject({
         name: trimmedName,
         projectType,
-        description: description.trim(),
-        naturalLanguagePrompt: trimmedPrompt,
-        developmentGoal: trimmedPrompt,
+        description: trimmedDesc,
+        naturalLanguagePrompt: trimmedPrompt || analysisPrompt,
+        developmentGoal: trimmedPrompt || analysisPrompt,
         openWorkspace: true,
       });
+
+      try {
+        await analyzeProject(created.id, { prompt: analysisPrompt });
+        await discoverMcpServers(created.id);
+      } catch {
+        // Keep the created project open even if AI analysis/discovery fails
+      }
+
       onClose();
     } catch (err) {
       setSubmitError(getErrorMessage(err, 'Failed to create project.'));
@@ -81,7 +100,7 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps): ReactE
             variant="primary"
             disabled={isSubmitting}
           >
-            {isSubmitting ? 'Creating…' : 'Create Project'}
+            {isSubmitting ? 'Creating & Analyzing…' : 'Create & Analyze MCP'}
           </Button>
         </>
       }
