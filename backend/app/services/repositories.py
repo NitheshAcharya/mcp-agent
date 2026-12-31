@@ -609,13 +609,14 @@ def update_local_agent_heartbeat(
     db: Session,
     agent_id: str,
     *,
+    heartbeat_at: datetime | None = None,
     status: str | None = None,
     capabilities: Mapping[str, Any] | None = None,
 ) -> LocalAgent | None:
     agent = db.store.local_agents.get(agent_id)
     if agent is None:
         return None
-    now = _utcnow()
+    now = heartbeat_at or _utcnow()
     agent.last_heartbeat_at = now
     agent.updated_at = now
     if status:
