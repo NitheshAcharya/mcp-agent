@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     backend_port: int = 8000
     api_v1_prefix: str = "/api/v1"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_origin_regex: str = r"https://([a-zA-Z0-9-]+\.)*vercel\.app"
 
     # Supabase PostgreSQL (no authentication in Version 1)
     supabase_url: str = ""
@@ -72,6 +73,11 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def cors_origin_regex_value(self) -> str | None:
+        pattern = self.cors_origin_regex.strip()
+        return pattern or None
 
     @property
     def normalized_database_url(self) -> str:

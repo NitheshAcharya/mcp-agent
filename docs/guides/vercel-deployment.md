@@ -76,7 +76,7 @@ npx vercel env add VITE_API_BASE_URL production
 
 ## 4. Backend CORS Configuration
 
-The backend only accepts browser requests from origins listed in `CORS_ORIGINS` (see `backend/app/core/config.py`). Add your Vercel domain(s) to the backend environment and restart it:
+The backend accepts browser requests from origins listed in `CORS_ORIGINS`, plus Vercel production and preview origins by default via `CORS_ORIGIN_REGEX` (`https://([a-zA-Z0-9-]+\.)*vercel\.app`). To restrict access to explicit origins only, set `CORS_ORIGIN_REGEX=` (empty). You can also list your Vercel domain explicitly in `CORS_ORIGINS`:
 
 ```env
 CORS_ORIGINS=https://your-app.vercel.app,https://your-custom-domain.com,http://localhost:5173,http://127.0.0.1:5173
@@ -117,4 +117,4 @@ Set `BACKEND_API_URL=https://api.yourdomain.com/api/v1` (and `LOCAL_AGENT_TOKEN`
 | 404 on direct path such as `/dashboard` | The app uses hash routes (`/#/dashboard`). The included SPA rewrite covers non-hash paths; verify `vercel.json` was applied. |
 | Build fails on `tsc -b` | Run `npm.cmd run build` locally in `frontend/` and fix type errors before deploying; the Vercel build uses the same script. |
 | Vercel build fails installing dependencies | Ensure `frontend/package-lock.json` is committed. Both configs use `npm ci`. |
-| Local Agent never shows online | The agent cannot connect to Vercel Functions. Point it at the separately hosted backend and ensure `LOCAL_AGENT_TOKEN` matches on both sides. |
+| Local Agent never shows online | The agent cannot connect to Vercel Functions. Point `BACKEND_API_URL` at the exact same backend the frontend uses (the Render URL, not localhost), ensure `LOCAL_AGENT_TOKEN` matches on both sides, and restart the Local Agent. A Local Agent connected to `127.0.0.1:8000` will not appear online in a Vercel frontend connected to Render. |

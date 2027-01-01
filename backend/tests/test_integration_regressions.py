@@ -470,3 +470,39 @@ def test_agent_websocket_persistence_does_not_block_http_event_loop(
     stored = repositories.get_local_agent(db_session, "nonblocking-agent")
     assert stored is not None
     assert stored.last_heartbeat_at is not None
+
+
+def test_cors_allows_vercel_deployments_and_local_origins(client: TestClient) -> None:
+    for origin in (
+        "https://universal-mcp-agent.vercel.app",
+        "https://feature-branch-team.vercel.app",
+        "http://localhost:5173",
+    ):
+        response = client.options(
+            f"{API}/health",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert response.status_code == 200
+        assert response.headers.get("access-control-allow-origin") == origin
+
+    blocked = client.options(
+        f"{API}/health",
+        headers={
+            "Origin": "https://evil.example.com",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert blocked.status_code == 400
+    assert "access-control-allow-origin" not in blocked.headers
+
+
+def test_root_health_alias_supports_platform_health_checks(client: TestClient) -> None:
+    response = client.get("/health")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] in {"ok", "degraded"}
+    assert payload["service"]
+    assert "database" in payload

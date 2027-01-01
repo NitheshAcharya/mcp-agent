@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.v1.health import health_check
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.errors import AppError
@@ -94,12 +95,14 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
+        allow_origin_regex=settings.cors_origin_regex_value,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
 
     _register_exception_handlers(app)
+    app.add_api_route("/health", health_check, methods=["GET"], include_in_schema=False)
     app.include_router(api_router, prefix=settings.api_v1_prefix)
     return app
 
