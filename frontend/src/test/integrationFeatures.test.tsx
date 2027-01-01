@@ -526,6 +526,39 @@ describe('SettingsPage cloud provider model loading', () => {
       screen.getByText(/Groq: Groq API key configured\./i),
     ).toBeInTheDocument();
   });
+
+  it('skips fetching Ollama models when Ollama provider is unavailable', async () => {
+    mockGetAiProviders.mockResolvedValue({
+      default_provider: 'groq',
+      providers: [
+        {
+          ...readyOllamaProvider,
+          available: false,
+          status: 'unavailable',
+          message: 'Local Ollama runtime is not reachable.',
+        },
+        {
+          provider: 'groq',
+          display_name: 'Groq',
+          provider_type: 'cloud',
+          configured: true,
+          available: true,
+          status: 'ready',
+          default_model: 'llama-3.3-70b-versatile',
+          message: 'Groq API key configured.',
+          models_count: 1,
+        },
+      ],
+    });
+    mockGetAiModels.mockResolvedValue({ provider: 'groq', models: [] });
+
+    render(<SettingsPage />);
+
+    await waitFor(() => {
+      expect(mockGetAiModels).toHaveBeenCalledWith('groq', expect.anything());
+    });
+    expect(mockGetAiModels).not.toHaveBeenCalledWith('ollama', expect.anything());
+  });
 });
 
 describe('getErrorMessage', () => {

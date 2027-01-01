@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
   type ReactElement,
@@ -24,6 +25,7 @@ import {
 } from '../components/ui';
 import { useAppState } from '../hooks';
 import {
+  ApiError,
   getErrorMessage,
   getGuidedInstallStatus,
   getGuidedReadiness,
@@ -80,6 +82,7 @@ export function GuidedSetupPage(): ReactElement {
   const [loadingReadiness, setLoadingReadiness] = useState(true);
 
   const [starting, setStarting] = useState(false);
+  const startingRef = useRef(false);
   const [startResult, setStartResult] = useState<GuidedStartResponse | null>(
     null,
   );
@@ -120,7 +123,8 @@ export function GuidedSetupPage(): ReactElement {
   const runStart = useCallback(
     async (goalText: string) => {
       const trimmed = goalText.trim();
-      if (!trimmed) return;
+      if (!trimmed || startingRef.current) return;
+      startingRef.current = true;
       setError(null);
       setStarting(true);
       try {
@@ -133,13 +137,20 @@ export function GuidedSetupPage(): ReactElement {
         selectProject(res.project.id);
         setStep(2);
       } catch (err) {
-        setError(
-          getErrorMessage(
-            err,
-            'Could not analyze your request yet. Check that your AI provider is ready.',
-          ),
-        );
+        if (err instanceof ApiError && err.code === 'timeout') {
+          setError(
+            'Analyzing your request and discovering integrations took longer than expected. The backend may still be warming up—please try again.',
+          );
+        } else {
+          setError(
+            getErrorMessage(
+              err,
+              'Could not analyze your request yet. Check that your AI provider is ready.',
+            ),
+          );
+        }
       } finally {
+        startingRef.current = false;
         setStarting(false);
       }
     },
@@ -411,7 +422,9 @@ export function GuidedSetupPage(): ReactElement {
             </div>
             <div className="guided-actions-row">
               <span className="text-muted" style={{ fontSize: '0.85rem' }}>
-                We’ll automatically analyze your goal and find safe integrations.
+                {starting
+                  ? 'Analyzing your goal and matching safe MCP integrations (this may take up to a minute)…'
+                  : 'We’ll automatically analyze your goal and find safe integrations.'}
               </span>
               <Button
                 type="submit"

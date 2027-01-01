@@ -519,6 +519,11 @@ export function AgentWorkspacePage(): ReactElement {
     selectedRun?.execution_plan?.required_capabilities ?? [];
   const missingCaps =
     selectedRun?.execution_plan?.missing_capabilities ?? [];
+  const isMissingConnectedTools =
+    missingCaps.includes('connected_mcp_tools') ||
+    /no eligible mcp tools|connected_mcp_tools/i.test(
+      selectedRun?.error_message ?? '',
+    );
 
   return (
     <div className="page-stack agent-workspace-page">
@@ -696,7 +701,34 @@ export function AgentWorkspacePage(): ReactElement {
               {selectedRun.error_message ? (
                 <div className="agent-error-banner" role="alert">
                   <AlertTriangleIcon size={16} />
-                  <span>{selectedRun.error_message}</span>
+                  <div style={{ flex: 1 }}>
+                    <span>{selectedRun.error_message}</span>
+                    {isMissingConnectedTools ? (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: '0.5rem',
+                          marginTop: '0.6rem',
+                        }}
+                      >
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => navigate('integrations')}
+                        >
+                          Go to Integrations
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => navigate('setup-plans')}
+                        >
+                          Open Setup Plans
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
 

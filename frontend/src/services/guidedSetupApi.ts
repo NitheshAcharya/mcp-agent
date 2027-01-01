@@ -98,6 +98,7 @@ export async function startGuidedSetup(payload: {
     warnings: string[];
   }>('/guided-setup/start', {
     method: 'POST',
+    timeoutMs: 60000,
     body: {
       goal: payload.goal,
       ...(payload.projectId ? { project_id: payload.projectId } : {}),

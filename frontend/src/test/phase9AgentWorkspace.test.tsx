@@ -316,4 +316,33 @@ describe('AgentWorkspacePage', () => {
       expect(mockRetryAgentTask).toHaveBeenCalledWith('run-2');
     });
   });
+
+  it('shows quick navigation actions when connected MCP tools are missing', async () => {
+    const missingToolsRun = makeTaskRun({
+      id: 'run-missing-tools',
+      status: 'failed',
+      approval_status: 'not_required',
+      error_message: 'No eligible MCP tools are connected and enabled for this project.',
+      steps: [],
+      execution_plan: {
+        plan_summary: 'Cannot plan without connected tools.',
+        required_capabilities: ['connected_mcp_tools'],
+        missing_capabilities: ['connected_mcp_tools'],
+      },
+    });
+
+    mockListProjectAgentTasks.mockResolvedValue([missingToolsRun]);
+
+    render(<AgentWorkspacePage />);
+
+    expect(
+      await screen.findByText(/No eligible MCP tools are connected and enabled for this project\./i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Go to Integrations/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Open Setup Plans/i }),
+    ).toBeInTheDocument();
+  });
 });

@@ -71,6 +71,41 @@ function isAborted(err: unknown): boolean {
   return err instanceof ApiError && err.code === 'aborted';
 }
 
+const AGENTS_STATUS_CACHE_TTL_MS = 1500;
+let inFlightAgentsStatus: Promise<AgentsStatusResponse> | null = null;
+let cachedAgentsStatus: {
+  value: AgentsStatusResponse;
+  fetchedAt: number;
+} | null = null;
+
+function fetchAgentsStatusShared(force = false): Promise<AgentsStatusResponse> {
+  const now = Date.now();
+  if (
+    !force &&
+    cachedAgentsStatus &&
+    now - cachedAgentsStatus.fetchedAt < AGENTS_STATUS_CACHE_TTL_MS
+  ) {
+    return Promise.resolve(cachedAgentsStatus.value);
+  }
+  if (!force && inFlightAgentsStatus) {
+    return inFlightAgentsStatus;
+  }
+
+  const request = getAgentsStatus()
+    .then((value) => {
+      cachedAgentsStatus = { value, fetchedAt: Date.now() };
+      return value;
+    })
+    .finally(() => {
+      if (inFlightAgentsStatus === request) {
+        inFlightAgentsStatus = null;
+      }
+    });
+
+  inFlightAgentsStatus = request;
+  return request;
+}
+
 /**
  * Read-only aggregation of existing backend endpoints used by Dashboard and
  * Visual Orchestration. Every field is loaded independently so one failing
@@ -125,7 +160,7 @@ export function useProjectInsights(
 
       const [agentsResult, jobsResult, plansResult, recsResult] =
         await Promise.allSettled([
-          getAgentsStatus(controller.signal),
+          fetchAgentsStatusShared(!showLoading),
           jobsPromise,
           plansPromise,
           recommendationsPromise,

@@ -100,18 +100,28 @@ export function SettingsPage(): ReactElement {
     if (!apiReachable) return undefined;
     const controller = new AbortController();
     setAiStatusLoading(true);
-    Promise.allSettled([
-      getAiProviders(controller.signal),
-      getAiModels('ollama', controller.signal),
-      getAiModels('openai', controller.signal),
-      getAiModels('groq', controller.signal),
-      getAiModels('gemini', controller.signal),
-    ])
-      .then(([providersRes, ollamaRes, openaiRes, groqRes, geminiRes]) => {
+
+    void (async () => {
+      try {
+        const providersRes = await getAiProviders(controller.signal);
         if (controller.signal.aborted) return;
-        if (providersRes.status === 'fulfilled') {
-          setLiveProviders(providersRes.value.providers);
-        }
+        setLiveProviders(providersRes.providers);
+
+        const ollamaAvailable = providersRes.providers.some(
+          (provider) => provider.provider === 'ollama' && provider.available,
+        );
+
+        const [ollamaRes, openaiRes, groqRes, geminiRes] =
+          await Promise.allSettled([
+            ollamaAvailable
+              ? getAiModels('ollama', controller.signal)
+              : Promise.resolve({ provider: 'ollama', models: [] }),
+            getAiModels('openai', controller.signal),
+            getAiModels('groq', controller.signal),
+            getAiModels('gemini', controller.signal),
+          ]);
+
+        if (controller.signal.aborted) return;
         if (ollamaRes.status === 'fulfilled') {
           setLiveLocalModels(ollamaRes.value.models);
         }
@@ -121,12 +131,15 @@ export function SettingsPage(): ReactElement {
           ...(geminiRes.status === 'fulfilled' ? geminiRes.value.models : []),
         ];
         setLiveCloudModels(mergedCloud);
-      })
-      .finally(() => {
+      } catch {
+        // Provider status fetch failed or aborted; keep fallback UI state
+      } finally {
         if (!controller.signal.aborted) {
           setAiStatusLoading(false);
         }
-      });
+      }
+    })();
+
     return () => controller.abort();
   }, [apiReachable]);
 
