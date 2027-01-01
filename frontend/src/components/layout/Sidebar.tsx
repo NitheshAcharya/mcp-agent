@@ -26,6 +26,7 @@ const ROUTE_ICONS: Record<AppRoute, ComponentType<IconProps>> = {
   execution: ActivityIcon,
   agent: BoltIcon,
   integrations: IntegrationsIcon,
+  activity: ActivityIcon,
   settings: SettingsIcon,
 };
 

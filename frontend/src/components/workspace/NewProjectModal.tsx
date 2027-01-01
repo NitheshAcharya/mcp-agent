@@ -1,7 +1,12 @@
-import { useEffect, useId, useState, type FormEvent, type ReactElement } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { useAppState } from '../../hooks';
-import { getErrorMessage, PROJECT_TYPE_OPTIONS } from '../../services';
-import type { ProjectType } from '../../types';
+import {
+  analyzeProject,
+  discoverMcpServers,
+  getErrorMessage,
+  PROJECT_TYPE_OPTIONS,
+} from '../../services';
+import type { Project, ProjectType } from '../../types';
 import { Button, Input, Modal, Select, Textarea } from '../ui';
 
 export interface NewProjectModalProps {
@@ -9,16 +14,42 @@ export interface NewProjectModalProps {
   onClose: () => void;
 }
 
+type CreationPhase = 'idle' | 'creating' | 'analyzing' | 'discovering' | 'completed';
+
+interface FlowErrors {
+  analysis: string | null;
+  discovery: string | null;
+}
+
+const PHASE_LABEL: Record<Exclude<CreationPhase, 'idle' | 'completed'>, string> = {
+  creating: 'Creating project in PostgreSQL…',
+  analyzing: 'Running AI requirement analysis…',
+  discovering: 'Discovering compatible MCP servers…',
+};
+
+function isProcessingPhase(phase: CreationPhase): boolean {
+  return phase === 'creating' || phase === 'analyzing' || phase === 'discovering';
+}
+
 export function NewProjectModal({ open, onClose }: NewProjectModalProps): ReactElement {
-  const { createProject } = useAppState();
+  const { createProject, navigate, refreshAll } = useAppState();
   const formId = useId();
+  const inFlightRef = useRef(false);
   const [name, setName] = useState('');
   const [projectType, setProjectType] = useState<ProjectType>('general');
   const [description, setDescription] = useState('');
   const [initialPrompt, setInitialPrompt] = useState('');
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [phase, setPhase] = useState<CreationPhase>('idle');
+  const [createdProject, setCreatedProject] = useState<Project | null>(null);
+  const [flowErrors, setFlowErrors] = useState<FlowErrors>({
+    analysis: null,
+    discovery: null,
+  });
+
+  const isProcessing = isProcessingPhase(phase);
+  const isLocked = isProcessing || Boolean(createdProject);
 
   useEffect(() => {
     if (open) {
@@ -28,12 +59,20 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps): ReactE
       setInitialPrompt('');
       setNameError(undefined);
       setSubmitError(null);
-      setIsSubmitting(false);
+      setPhase('idle');
+      setCreatedProject(null);
+      setFlowErrors({ analysis: null, discovery: null });
+      inFlightRef.current = false;
     }
   }, [open]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // Prevent duplicate project creation while a flow is in flight or already created.
+    if (inFlightRef.current || isProcessing || createdProject) {
+      return;
+    }
+
     const trimmedName = name.trim();
     if (!trimmedName) {
       setNameError('Project name is required.');
@@ -42,47 +81,113 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps): ReactE
 
     setNameError(undefined);
     setSubmitError(null);
-    setIsSubmitting(true);
+    setFlowErrors({ analysis: null, discovery: null });
 
     const trimmedPrompt = initialPrompt.trim();
+    const trimmedDescription = description.trim();
+    const typeLabel =
+      PROJECT_TYPE_OPTIONS.find((option) => option.value === projectType)?.label ??
+      projectType.replace(/_/g, ' ');
+    const analysisPrompt =
+      trimmedPrompt ||
+      trimmedDescription ||
+      `Build a project named ${trimmedName} (${typeLabel}).`;
+    const storedPrompt = trimmedPrompt || analysisPrompt;
+
+    inFlightRef.current = true;
+    setPhase('creating');
     try {
-      await createProject({
+      const created = await createProject({
         name: trimmedName,
         projectType,
-        description: description.trim(),
-        naturalLanguagePrompt: trimmedPrompt,
-        developmentGoal: trimmedPrompt,
-        openWorkspace: true,
+        description: trimmedDescription,
+        naturalLanguagePrompt: storedPrompt,
+        developmentGoal: storedPrompt,
+        openWorkspace: false,
       });
-      onClose();
+      setCreatedProject(created);
+
+      let analysisError: string | null = null;
+      let discoveryError: string | null = null;
+
+      setPhase('analyzing');
+      try {
+        await analyzeProject(created.id, { prompt: analysisPrompt });
+      } catch (err) {
+        analysisError = getErrorMessage(
+          err,
+          'Requirement analysis failed. You can retry it from the project workspace.',
+        );
+        discoveryError =
+          'MCP discovery was skipped because requirement analysis did not complete.';
+      }
+
+      if (!analysisError) {
+        setPhase('discovering');
+        try {
+          await discoverMcpServers(created.id);
+        } catch (err) {
+          discoveryError = getErrorMessage(
+            err,
+            'MCP discovery failed. You can retry it from the project workspace.',
+          );
+        }
+      }
+
+      setFlowErrors({ analysis: analysisError, discovery: discoveryError });
+      setPhase('completed');
+      void refreshAll();
+
+      if (!analysisError && !discoveryError) {
+        onClose();
+        navigate('workspace');
+      }
     } catch (err) {
       setSubmitError(getErrorMessage(err, 'Failed to create project.'));
+      setPhase('idle');
     } finally {
-      setIsSubmitting(false);
+      inFlightRef.current = false;
     }
   };
+
+  const handleOpenWorkspace = () => {
+    onClose();
+    navigate('workspace');
+  };
+
+  const hasFlowErrors = Boolean(flowErrors.analysis || flowErrors.discovery);
 
   return (
     <Modal
       open={open}
       onClose={() => {
-        if (!isSubmitting) onClose();
+        if (!isProcessing) onClose();
       }}
       title="Create New Project"
       subtitle="Persists a new project workspace in PostgreSQL via the FastAPI backend."
       footer={
         <>
-          <Button variant="ghost" onClick={onClose} disabled={isSubmitting}>
-            Cancel
-          </Button>
           <Button
-            type="submit"
-            form={formId}
-            variant="primary"
-            disabled={isSubmitting}
+            variant="ghost"
+            onClick={onClose}
+            disabled={isProcessing}
           >
-            {isSubmitting ? 'Creating…' : 'Create Project'}
+            {createdProject ? 'Close' : 'Cancel'}
           </Button>
+          {createdProject ? (
+            <Button variant="primary" onClick={handleOpenWorkspace}>
+              Open Workspace
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              form={formId}
+              variant="primary"
+              disabled={isProcessing}
+            >
+              {isProcessing ? 'Creating & Analyzing…' : 'Create & Analyze MCP'}
+            </Button>
+          )}
         </>
       }
     >
@@ -90,6 +195,42 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps): ReactE
         {submitError ? (
           <div className="callout ai-callout-danger" role="alert">
             <span>{submitError}</span>
+          </div>
+        ) : null}
+
+        {isProcessing ? (
+          <div className="callout ai-callout-warning" role="status" aria-live="polite">
+            <div className="ai-callout-content">
+              <strong>Setting up your project…</strong>
+              <span>{PHASE_LABEL[phase as Exclude<CreationPhase, 'idle' | 'completed'>]}</span>
+              <span className="text-caption">
+                Keep this window open while the project is saved, analyzed, and matched with MCP servers.
+              </span>
+            </div>
+          </div>
+        ) : null}
+
+        {createdProject && !isProcessing ? (
+          <div
+            className={`callout ${hasFlowErrors ? 'ai-callout-warning' : 'ai-callout-success'}`}
+            role={hasFlowErrors ? 'alert' : 'status'}
+          >
+            <div className="ai-callout-content">
+              <strong>Project &ldquo;{createdProject.name}&rdquo; was created and saved.</strong>
+              {flowErrors.analysis ? (
+                <span>Requirement analysis: {flowErrors.analysis}</span>
+              ) : null}
+              {flowErrors.discovery ? (
+                <span>MCP discovery: {flowErrors.discovery}</span>
+              ) : null}
+              {hasFlowErrors ? (
+                <span className="text-caption">
+                  Your project is preserved. Open the workspace to review details or retry the failed step.
+                </span>
+              ) : (
+                <span>Requirement analysis and MCP discovery completed successfully.</span>
+              )}
+            </div>
           </div>
         ) : null}
 
@@ -104,7 +245,7 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps): ReactE
             }
           }}
           error={nameError}
-          disabled={isSubmitting}
+          disabled={isLocked}
           required
           autoFocus
         />
@@ -116,7 +257,7 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps): ReactE
             label: opt.label,
           }))}
           value={projectType}
-          disabled={isSubmitting}
+          disabled={isLocked}
           onChange={(event) => setProjectType(event.target.value as ProjectType)}
         />
 
@@ -125,7 +266,7 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps): ReactE
           placeholder="Short summary of what this workspace is organizing..."
           rows={3}
           value={description}
-          disabled={isSubmitting}
+          disabled={isLocked}
           onChange={(event) => setDescription(event.target.value)}
         />
 
@@ -135,7 +276,7 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps): ReactE
           rows={3}
           hint="Stored in PostgreSQL as your initial request and starting development goal."
           value={initialPrompt}
-          disabled={isSubmitting}
+          disabled={isLocked}
           onChange={(event) => setInitialPrompt(event.target.value)}
         />
       </form>

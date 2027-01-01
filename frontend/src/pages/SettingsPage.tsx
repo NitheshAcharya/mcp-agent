@@ -104,8 +104,10 @@ export function SettingsPage(): ReactElement {
       getAiProviders(controller.signal),
       getAiModels('ollama', controller.signal),
       getAiModels('openai', controller.signal),
+      getAiModels('groq', controller.signal),
+      getAiModels('gemini', controller.signal),
     ])
-      .then(([providersRes, ollamaRes, openaiRes]) => {
+      .then(([providersRes, ollamaRes, openaiRes, groqRes, geminiRes]) => {
         if (controller.signal.aborted) return;
         if (providersRes.status === 'fulfilled') {
           setLiveProviders(providersRes.value.providers);
@@ -113,9 +115,12 @@ export function SettingsPage(): ReactElement {
         if (ollamaRes.status === 'fulfilled') {
           setLiveLocalModels(ollamaRes.value.models);
         }
-        if (openaiRes.status === 'fulfilled') {
-          setLiveCloudModels(openaiRes.value.models);
-        }
+        const mergedCloud: ProviderModel[] = [
+          ...(openaiRes.status === 'fulfilled' ? openaiRes.value.models : []),
+          ...(groqRes.status === 'fulfilled' ? groqRes.value.models : []),
+          ...(geminiRes.status === 'fulfilled' ? geminiRes.value.models : []),
+        ];
+        setLiveCloudModels(mergedCloud);
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -126,16 +131,32 @@ export function SettingsPage(): ReactElement {
   }, [apiReachable]);
 
   const ollamaProvider = liveProviders.find((p) => p.provider === 'ollama');
-  const openaiProvider = liveProviders.find((p) => p.provider === 'openai');
+  const cloudProviders = (['groq', 'gemini', 'openai'] as const)
+    .map((providerId) =>
+      liveProviders.find((provider) => provider.provider === providerId),
+    )
+    .filter((provider): provider is ProviderInfo => Boolean(provider));
+  const activeCloudProvider =
+    cloudProviders.find((provider) => provider.configured) ?? cloudProviders[0];
 
   const localModelOptions =
     liveLocalModels.length > 0
       ? liveLocalModels.map((m) => ({ value: m.id, label: m.name }))
       : [{ value: settings.localModel, label: settings.localModel }];
 
+  const cloudProviderLabel = (provider: string): string => {
+    if (provider === 'groq') return 'Groq';
+    if (provider === 'gemini') return 'Gemini';
+    if (provider === 'openai') return 'OpenAI';
+    return provider;
+  };
+
   const cloudModelOptions =
     liveCloudModels.length > 0
-      ? liveCloudModels.map((m) => ({ value: m.id, label: m.name }))
+      ? liveCloudModels.map((m) => ({
+          value: m.id,
+          label: `${m.name} (${cloudProviderLabel(m.provider)})`,
+        }))
       : [{ value: settings.cloudModel, label: settings.cloudModel }];
 
   const selectedLocalModelNote = aiStatusLoading
@@ -145,10 +166,10 @@ export function SettingsPage(): ReactElement {
       : 'Connect backend to inspect local Ollama models.';
 
   const selectedCloudModelNote = aiStatusLoading
-    ? 'Checking cloud AI models…'
-    : openaiProvider
-      ? `${openaiProvider.message}`
-      : 'Connect backend to inspect cloud AI models.';
+    ? 'Checking Groq, Gemini, and OpenAI cloud models…'
+    : activeCloudProvider
+      ? `${activeCloudProvider.display_name}: ${activeCloudProvider.message}`
+      : 'Connect backend to inspect Groq, Gemini, or OpenAI models.';
 
   let healthLabel = 'Checking…';
   let healthTone: BadgeTone = 'neutral';

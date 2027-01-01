@@ -112,6 +112,7 @@ const VALID_ROUTES: ReadonlySet<AppRoute> = new Set([
   'agent',
   'discover',
   'integrations',
+  'activity',
   'settings',
 ]);
 

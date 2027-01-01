@@ -184,7 +184,10 @@ class DiscoveryService:
 
         persisted_servers: list[MCPServer] = []
         for entry in discovered_servers:
-            server = repositories.upsert_discovered_mcp_server(db, entry)
+            metadata: Mapping[str, Any] = (
+                entry if isinstance(entry, Mapping) else entry.model_dump()
+            )
+            server = repositories.upsert_discovered_mcp_server(db, metadata)
             persisted_servers.append(server)
 
         candidate_map: dict[uuid.UUID, MCPServer] = {srv.id: srv for srv in persisted_servers}

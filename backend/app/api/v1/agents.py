@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -22,6 +24,21 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 DbSession = Annotated[Session, Depends(get_db)]
+
+
+def _run_with_session(operation: Callable[[Session], None]) -> None:
+    """Execute a synchronous database operation using its own scoped session."""
+    session_factory = get_session_factory()
+    with session_factory() as db:
+        operation(db)
+
+
+async def _run_db_operation(operation: Callable[[Session], None]) -> None:
+    """Run SQLAlchemy work off the event loop so WebSocket keepalive stays responsive."""
+    if not is_database_available_for_use():
+        return
+    await asyncio.to_thread(_run_with_session, operation)
+
 
 
 def _format_os_info(raw_os_info: Any) -> str:
@@ -97,25 +114,24 @@ async def agent_websocket_endpoint(websocket: WebSocket) -> None:
                 raw_caps = message.get("capabilities")
                 capabilities = raw_caps if isinstance(raw_caps, dict) else {}
 
-                if is_database_available_for_use():
-                    session_factory = get_session_factory()
-                    with session_factory() as db:
-                        try:
-                            repositories.upsert_local_agent(
-                                db,
-                                agent_id=agent_id,
-                                name=name,
-                                status="online",
-                                agent_version=agent_version,
-                                os_info=os_info,
-                                capabilities=capabilities,
-                            )
-                        except AppError as exc:
-                            logger.warning(
-                                "Could not persist local agent registration for %s (%s).",
-                                agent_id,
-                                exc.code,
-                            )
+                try:
+                    await _run_db_operation(
+                        lambda db, agent_id=agent_id, name=name, agent_version=agent_version, os_info=os_info, capabilities=capabilities: repositories.upsert_local_agent(
+                            db,
+                            agent_id=agent_id,
+                            name=name,
+                            status="online",
+                            agent_version=agent_version,
+                            os_info=os_info,
+                            capabilities=capabilities,
+                        )
+                    )
+                except AppError as exc:
+                    logger.warning(
+                        "Could not persist local agent registration for %s (%s).",
+                        agent_id,
+                        exc.code,
+                    )
 
                 await websocket.send_json(
                     {
@@ -135,21 +151,20 @@ async def agent_websocket_endpoint(websocket: WebSocket) -> None:
                     continue
                 hb_agent_id = registered_agent_id
                 now = datetime.now(UTC)
-                if hb_agent_id and is_database_available_for_use():
-                    session_factory = get_session_factory()
-                    with session_factory() as db:
-                        try:
-                            repositories.update_local_agent_heartbeat(
-                                db,
-                                hb_agent_id,
-                                heartbeat_at=now,
-                            )
-                        except AppError as exc:
-                            logger.warning(
-                                "Could not persist heartbeat for %s (%s).",
-                                hb_agent_id,
-                                exc.code,
-                            )
+                try:
+                    await _run_db_operation(
+                        lambda db, hb_agent_id=hb_agent_id, now=now: repositories.update_local_agent_heartbeat(
+                            db,
+                            hb_agent_id,
+                            heartbeat_at=now,
+                        )
+                    )
+                except AppError as exc:
+                    logger.warning(
+                        "Could not persist heartbeat for %s (%s).",
+                        hb_agent_id,
+                        exc.code,
+                    )
                 await websocket.send_json(
                     {
                         "type": "heartbeat_ack",
@@ -163,22 +178,22 @@ async def agent_websocket_endpoint(websocket: WebSocket) -> None:
                 if not registered_agent_id:
                     logger.warning("Ignoring job_update before agent registration.")
                     continue
-                if is_database_available_for_use():
-                    session_factory = get_session_factory()
-                    with session_factory() as db:
-                        try:
-                            execution_service.handle_agent_job_update(
-                                db,
-                                registered_agent_id,
-                                message,
-                            )
-                        except AppError as exc:
-                            logger.warning(
-                                "Rejected job_update from agent_id=%s (%s: %s).",
-                                registered_agent_id,
-                                exc.code,
-                                exc.message,
-                            )
+                update_agent_id = registered_agent_id
+                try:
+                    await _run_db_operation(
+                        lambda db, update_agent_id=update_agent_id, message=message: execution_service.handle_agent_job_update(
+                            db,
+                            update_agent_id,
+                            message,
+                        )
+                    )
+                except AppError as exc:
+                    logger.warning(
+                        "Rejected job_update from agent_id=%s (%s: %s).",
+                        update_agent_id,
+                        exc.code,
+                        exc.message,
+                    )
                 continue
 
             if msg_type == "job_cancel_ack":
@@ -190,36 +205,43 @@ async def agent_websocket_endpoint(websocket: WebSocket) -> None:
                     registered_agent_id,
                     job_id,
                 )
-                if job_id and is_database_available_for_use():
-                    session_factory = get_session_factory()
-                    with session_factory() as db:
-                        try:
-                            job = repositories.get_job(db, job_id)
-                            if (
-                                job.agent_id == registered_agent_id
-                                and job.status not in execution_service.TERMINAL_STATUSES
-                            ):
-                                now = datetime.now(UTC)
-                                repositories.update_execution_job_progress(
-                                    db,
-                                    job.id,
-                                    status="cancelled",
-                                    agent_id=registered_agent_id,
-                                    current_step="Cancelled by agent",
-                                    completed_at=now,
-                                    log_entry={
-                                        "timestamp": now.isoformat(),
-                                        "status": "cancelled",
-                                        "step": "Cancelled by agent",
-                                        "message": "Local agent acknowledged job cancellation.",
-                                    },
-                                )
-                        except AppError as exc:
-                            logger.warning(
-                                "Ignoring job_cancel_ack for job_id=%s (%s).",
-                                job_id,
-                                exc.code,
+                if job_id:
+                    cancel_agent_id = registered_agent_id
+
+                    def _mark_cancelled(
+                        db: Session,
+                        job_id: str = job_id,
+                        cancel_agent_id: str = cancel_agent_id,
+                    ) -> None:
+                        job = repositories.get_job(db, job_id)
+                        if (
+                            job.agent_id == cancel_agent_id
+                            and job.status not in execution_service.TERMINAL_STATUSES
+                        ):
+                            now = datetime.now(UTC)
+                            repositories.update_execution_job_progress(
+                                db,
+                                job.id,
+                                status="cancelled",
+                                agent_id=cancel_agent_id,
+                                current_step="Cancelled by agent",
+                                completed_at=now,
+                                log_entry={
+                                    "timestamp": now.isoformat(),
+                                    "status": "cancelled",
+                                    "step": "Cancelled by agent",
+                                    "message": "Local agent acknowledged job cancellation.",
+                                },
                             )
+
+                    try:
+                        await _run_db_operation(_mark_cancelled)
+                    except AppError as exc:
+                        logger.warning(
+                            "Ignoring job_cancel_ack for job_id=%s (%s).",
+                            job_id,
+                            exc.code,
+                        )
                 continue
 
             if msg_type in {
@@ -244,22 +266,22 @@ async def agent_websocket_endpoint(websocket: WebSocket) -> None:
                 if not registered_agent_id:
                     logger.warning("Ignoring mcp_connection_event before agent registration.")
                     continue
-                if is_database_available_for_use():
-                    session_factory = get_session_factory()
-                    with session_factory() as db:
-                        try:
-                            mcp_runtime_service.handle_connection_event(
-                                db,
-                                registered_agent_id,
-                                message,
-                            )
-                        except AppError as exc:
-                            logger.warning(
-                                "Rejected mcp_connection_event from agent_id=%s (%s: %s).",
-                                registered_agent_id,
-                                exc.code,
-                                exc.message,
-                            )
+                event_agent_id = registered_agent_id
+                try:
+                    await _run_db_operation(
+                        lambda db, event_agent_id=event_agent_id, message=message: mcp_runtime_service.handle_connection_event(
+                            db,
+                            event_agent_id,
+                            message,
+                        )
+                    )
+                except AppError as exc:
+                    logger.warning(
+                        "Rejected mcp_connection_event from agent_id=%s (%s: %s).",
+                        event_agent_id,
+                        exc.code,
+                        exc.message,
+                    )
                 continue
 
             logger.debug(
@@ -279,13 +301,18 @@ async def agent_websocket_endpoint(websocket: WebSocket) -> None:
         if registered_agent_id:
             await agent_hub.disconnect(registered_agent_id, websocket)
             if not agent_hub.is_connected(registered_agent_id) and is_database_available_for_use():
-                session_factory = get_session_factory()
-                with session_factory() as db:
-                    try:
-                        repositories.set_local_agent_status(db, registered_agent_id, "offline")
-                    except AppError as exc:
-                        logger.warning(
-                            "Could not mark agent %s offline (%s).",
-                            registered_agent_id,
-                            exc.code,
+                offline_agent_id = registered_agent_id
+                try:
+                    _run_with_session(
+                        lambda db, offline_agent_id=offline_agent_id: repositories.set_local_agent_status(
+                            db,
+                            offline_agent_id,
+                            "offline",
                         )
+                    )
+                except AppError as exc:
+                    logger.warning(
+                        "Could not mark agent %s offline (%s).",
+                        offline_agent_id,
+                        exc.code,
+                    )

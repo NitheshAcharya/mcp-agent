@@ -83,6 +83,7 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   provider_timeout: 'Provider Request Timed Out',
   model_not_found: 'Model Not Found',
   malformed_model_response: 'Invalid AI Response Format',
+  validation_error: 'Invalid Analysis Request',
   database_not_configured: 'Database Not Configured',
   database_unavailable: 'Database Unavailable',
   timeout: 'Request Timed Out',
@@ -102,6 +103,8 @@ function formatCapabilityLabel(value: string): string {
 function formatProviderName(provider: string): string {
   if (provider === 'ollama') return 'Ollama (Local)';
   if (provider === 'openai') return 'OpenAI (Cloud)';
+  if (provider === 'groq') return 'Groq (Cloud)';
+  if (provider === 'gemini') return 'Google Gemini (Cloud)';
   return formatCapabilityLabel(provider);
 }
 
@@ -460,8 +463,38 @@ export function RequirementAnalysisPanel({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isAnalyzing) {
+      return;
+    }
     const trimmedPrompt = promptDraft.trim();
-    if (!trimmedPrompt || !selectedProviderReady || !selectedProvider) {
+    if (!trimmedPrompt) {
+      setAnalysisError({
+        heading: 'Invalid Analysis Request',
+        message: 'Please enter a development goal or requirement before running analysis.',
+        code: 'validation_error',
+      });
+      return;
+    }
+    if (trimmedPrompt.length > 4000) {
+      setAnalysisError({
+        heading: 'Invalid Analysis Request',
+        message: `Requirement prompt is too long (${trimmedPrompt.length} characters). Maximum allowed is 4000 characters.`,
+        code: 'validation_error',
+      });
+      return;
+    }
+    if (
+      !projectId ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId)
+    ) {
+      setAnalysisError({
+        heading: 'Project Session Not Ready',
+        message: 'Select or create a valid project workspace before running analysis.',
+        code: 'validation_error',
+      });
+      return;
+    }
+    if (!selectedProviderReady || !selectedProvider) {
       return;
     }
 
@@ -562,7 +595,7 @@ export function RequirementAnalysisPanel({
     <Card className="section-card ai-analysis-card ws-premium-card">
       <SectionHeader
         title="AI Requirement Analysis"
-        description="Run live requirement extraction through a configured local Ollama or cloud OpenAI backend provider and inspect persisted results."
+        description="Run live requirement extraction through a configured local Ollama or cloud Groq, Google Gemini, or OpenAI backend provider and inspect persisted results."
         badge={
           <Badge tone={anyProviderReady ? 'success' : 'warning'}>
             {providersLoading
@@ -648,9 +681,10 @@ export function RequirementAnalysisPanel({
                 <code>ollama pull llama3.2</code>).
               </li>
               <li>
-                <strong>Cloud (OpenAI):</strong> Configure your OpenAI server
-                credential in <code>backend/.env</code> and restart the FastAPI
-                backend.
+                <strong>Cloud (Groq / Google Gemini / OpenAI):</strong> Configure
+                the matching <code>GROQ_API_KEY</code>,{' '}
+                <code>GEMINI_API_KEY</code>, or <code>OPENAI_API_KEY</code> in{' '}
+                <code>backend/.env</code> and restart the FastAPI backend.
               </li>
             </ul>
             <span className="text-caption">
@@ -855,7 +889,7 @@ export function RequirementAnalysisPanel({
             description={
               anyProviderReady
                 ? 'Review the requirement prompt above and click Analyze Requirements to generate and persist a structured breakdown.'
-                : 'Configure Ollama or OpenAI on the backend server, then click Refresh Providers to run your first analysis.'
+                : 'Configure Ollama, Groq, Google Gemini, or OpenAI on the backend server, then click Refresh Providers to run your first analysis.'
             }
           />
         ) : (

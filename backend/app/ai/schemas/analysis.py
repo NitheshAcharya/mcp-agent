@@ -34,7 +34,7 @@ IntegrationCategory = Literal[
 
 ComplexityLevel = Literal["low", "medium", "high"]
 AnalysisStatus = Literal["completed", "partial"]
-AnalysisProviderName = Literal["ollama", "openai"]
+AnalysisProviderName = Literal["ollama", "openai", "groq", "gemini"]
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 

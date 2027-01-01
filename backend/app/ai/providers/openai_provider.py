@@ -35,6 +35,7 @@ class OpenAIProvider(AIProvider):
     provider_id: str = "openai"
     provider_type: Literal["local", "cloud"] = "cloud"
     display_name: str = "OpenAI"
+    api_key_env_var: str = "OPENAI_API_KEY"
 
     def __init__(
         self,
@@ -76,7 +77,10 @@ class OpenAIProvider(AIProvider):
                 available=False,
                 status="not_configured",
                 default_model=self.default_model,
-                message="OpenAI API key is not configured. Set OPENAI_API_KEY in the backend environment.",
+                message=(
+                    f"{self.display_name} API key is not configured. "
+                    f"Set {self.api_key_env_var} in the backend environment."
+                ),
                 models_count=len(models),
             )
         return ProviderHealth(
@@ -87,7 +91,10 @@ class OpenAIProvider(AIProvider):
             available=True,
             status="ready",
             default_model=self.default_model,
-            message="OpenAI API key configured (live connectivity verified on analysis request).",
+            message=(
+                f"{self.display_name} API key configured "
+                "(live connectivity verified on analysis request)."
+            ),
             models_count=len(models),
         )
 
@@ -111,7 +118,7 @@ class OpenAIProvider(AIProvider):
                     name=self.default_model,
                     provider=self.provider_id,
                     installed=configured,
-                    description="Configured custom default OpenAI model.",
+                    description=f"Configured custom default {self.display_name} model.",
                 )
             )
         return models
@@ -125,14 +132,15 @@ class OpenAIProvider(AIProvider):
     ) -> ProviderGenerationResult:
         if not self.api_key:
             raise ProviderNotConfiguredError(
-                "OpenAI API key is not configured. Set OPENAI_API_KEY in the backend environment.",
+                f"{self.display_name} API key is not configured. "
+                f"Set {self.api_key_env_var} in the backend environment.",
                 details={"provider": self.provider_id},
             )
 
         selected_model = (model or self.default_model).strip()
         if not selected_model:
             raise ModelNotFoundError(
-                "No OpenAI model was specified and no default model is configured.",
+                f"No {self.display_name} model was specified and no default model is configured.",
                 details={"provider": self.provider_id},
             )
 
@@ -152,22 +160,23 @@ class OpenAIProvider(AIProvider):
             )
         except openai.AuthenticationError as exc:
             raise ProviderAuthError(
-                "OpenAI rejected the configured API key. Verify OPENAI_API_KEY and try again.",
+                f"{self.display_name} rejected the configured API key. "
+                f"Verify {self.api_key_env_var} and try again.",
                 details={"provider": self.provider_id},
             ) from exc
         except openai.APITimeoutError as exc:
             raise ProviderTimeoutError(
-                f"OpenAI request timed out after {req_timeout:g}s.",
+                f"{self.display_name} request timed out after {req_timeout:g}s.",
                 details={"provider": self.provider_id, "model": selected_model},
             ) from exc
         except openai.APIConnectionError as exc:
             raise ProviderUnavailableError(
-                "Could not connect to the OpenAI API.",
+                f"Could not connect to the {self.display_name} API.",
                 details={"provider": self.provider_id},
             ) from exc
         except openai.NotFoundError as exc:
             raise ModelNotFoundError(
-                f"OpenAI model '{selected_model}' was not found or is not accessible.",
+                f"{self.display_name} model '{selected_model}' was not found or is not accessible.",
                 details={"provider": self.provider_id, "model": selected_model},
             ) from exc
         except openai.APIStatusError as exc:
@@ -177,14 +186,14 @@ class OpenAIProvider(AIProvider):
                 detail["status_code"] = status_code
             status_text = f"HTTP {status_code}" if status_code is not None else "an error status"
             raise ProviderError(
-                f"OpenAI returned {status_text} during generation.",
+                f"{self.display_name} returned {status_text} during generation.",
                 details=detail,
             ) from exc
 
         choices = getattr(response, "choices", None)
         if not choices or not isinstance(choices, (list, tuple)):
             raise MalformedModelResponseError(
-                "OpenAI response is missing completion choices.",
+                f"{self.display_name} response is missing completion choices.",
                 details={"provider": self.provider_id, "model": selected_model},
             )
 
@@ -192,7 +201,7 @@ class OpenAIProvider(AIProvider):
         content = getattr(message_obj, "content", None)
         if not isinstance(content, str) or not content.strip():
             raise MalformedModelResponseError(
-                "OpenAI returned an empty or non-text completion message.",
+                f"{self.display_name} returned an empty or non-text completion message.",
                 details={"provider": self.provider_id, "model": selected_model},
             )
 
