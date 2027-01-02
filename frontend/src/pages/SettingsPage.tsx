@@ -410,7 +410,11 @@ export function SettingsPage(): ReactElement {
 
             <div className="settings-model-grid">
               <Select
-                label="Local Model (Ollama)"
+                label={
+                  ollamaProvider && !ollamaProvider.available
+                    ? 'Local Model (Ollama — Desktop Only)'
+                    : 'Local Model (Ollama)'
+                }
                 value={settings.localModel}
                 hint={selectedLocalModelNote}
                 options={localModelOptions}

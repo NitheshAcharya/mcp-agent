@@ -1132,6 +1132,11 @@ export function IntegrationsPage(): ReactElement {
                           variant="secondary"
                           size="sm"
                           disabled={isBusy}
+                          title={
+                            toolsCount === 0
+                              ? 'Run Check Connection to discover available tools'
+                              : undefined
+                          }
                           onClick={() => setToolsServerId(server.id)}
                         >
                           <WrenchIcon size={13} aria-hidden="true" />

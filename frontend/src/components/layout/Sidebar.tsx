@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import { useState, type ComponentType } from 'react';
 import { useAppState } from '../../hooks';
 import type { AppRoute } from '../../types';
 import {
@@ -37,6 +37,9 @@ export interface SidebarProps {
 
 export function Sidebar({ open, onClose }: SidebarProps) {
   const { activeRoute, activeProject, navigate } = useAppState();
+  const advancedGroup = NAV_GROUPS.find((g) => g.id === 'advanced');
+  const isAdvancedRoute = Boolean(advancedGroup?.routes.includes(activeRoute));
+  const [advancedOpen, setAdvancedOpen] = useState(isAdvancedRoute);
 
   const handleNavigate = (route: AppRoute) => {
     navigate(route);
@@ -72,6 +75,8 @@ export function Sidebar({ open, onClose }: SidebarProps) {
       <nav className="sidebar-nav">
         {NAV_GROUPS.map((group) => {
           const labelId = `sidebar-nav-group-${group.id}`;
+          const isAdvanced = group.id === 'advanced';
+          const isExpanded = !isAdvanced || advancedOpen || isAdvancedRoute;
 
           return (
             <div
@@ -80,29 +85,59 @@ export function Sidebar({ open, onClose }: SidebarProps) {
               role="group"
               aria-labelledby={labelId}
             >
-              <span id={labelId} className="sidebar-nav-label">
-                {group.label}
-              </span>
-              {group.routes.map((routeId) => {
-                const meta = ROUTE_META[routeId];
-                const Icon = ROUTE_ICONS[routeId];
-                const isActive = activeRoute === routeId;
+              {isAdvanced ? (
+                <button
+                  type="button"
+                  id={labelId}
+                  className="sidebar-nav-label"
+                  aria-expanded={isExpanded}
+                  onClick={() => setAdvancedOpen((prev) => !prev)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    width: '100%',
+                    background: 'transparent',
+                    border: 'none',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span>{group.label}</span>
+                  <ChevronRightIcon
+                    size={13}
+                    style={{
+                      transform: isExpanded ? 'rotate(90deg)' : 'none',
+                      transition: 'transform 150ms ease',
+                    }}
+                  />
+                </button>
+              ) : (
+                <span id={labelId} className="sidebar-nav-label">
+                  {group.label}
+                </span>
+              )}
+              {isExpanded
+                ? group.routes.map((routeId) => {
+                    const meta = ROUTE_META[routeId];
+                    const Icon = ROUTE_ICONS[routeId];
+                    const isActive = activeRoute === routeId;
 
-                return (
-                  <button
-                    key={routeId}
-                    type="button"
-                    className={['sidebar-nav-item', isActive ? 'is-active' : '']
-                      .filter(Boolean)
-                      .join(' ')}
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={() => handleNavigate(routeId)}
-                  >
-                    <Icon size={17} />
-                    <span>{meta.label}</span>
-                  </button>
-                );
-              })}
+                    return (
+                      <button
+                        key={routeId}
+                        type="button"
+                        className={['sidebar-nav-item', isActive ? 'is-active' : '']
+                          .filter(Boolean)
+                          .join(' ')}
+                        aria-current={isActive ? 'page' : undefined}
+                        onClick={() => handleNavigate(routeId)}
+                      >
+                        <Icon size={17} />
+                        <span>{meta.label}</span>
+                      </button>
+                    );
+                  })
+                : null}
             </div>
           );
         })}

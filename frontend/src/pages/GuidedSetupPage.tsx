@@ -371,7 +371,10 @@ export function GuidedSetupPage(): ReactElement {
           </div>
           {!readiness.aiReady || !readiness.localAgentConnected ? (
             <span className="text-muted" style={{ fontSize: '0.84rem' }}>
-              {readiness.recoveryHints[0]?.description}
+              {readiness.recoveryHints[0]?.description ||
+                (!readiness.localAgentConnected
+                  ? 'Start the Local Companion on your computer to install and test tools locally.'
+                  : '')}
             </span>
           ) : null}
         </div>
@@ -666,6 +669,8 @@ export function GuidedSetupPage(): ReactElement {
                       </label>
                       {field.alreadyConfigured ? (
                         <Badge tone="success">Already saved securely</Badge>
+                      ) : !field.required ? (
+                        <Badge tone="neutral">Optional</Badge>
                       ) : null}
                     </div>
                     <span className="text-muted" style={{ fontSize: '0.85rem' }}>

@@ -575,6 +575,41 @@ export function AgentWorkspacePage(): ReactElement {
             </div>
 
             <form className="agent-form" onSubmit={handlePlanSubmit}>
+              {mcpServers.length > 0 &&
+              mcpServers.every((server) => !server.enabled) ? (
+                <div className="agent-error-banner" role="note">
+                  <AlertTriangleIcon size={16} />
+                  <div style={{ flex: 1 }}>
+                    <span>
+                      No MCP integrations are enabled yet. Connect at least one
+                      tool so the AI Agent can plan and execute actions.
+                    </span>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: '0.5rem',
+                        marginTop: '0.5rem',
+                      }}
+                    >
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => navigate('guided')}
+                      >
+                        Start Guided Setup
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => navigate('integrations')}
+                      >
+                        Go to Integrations
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
               <Textarea
                 label="Natural-language task"
                 placeholder="e.g., Inspect open GitHub pull requests, check failing checks, and summarize blockers."

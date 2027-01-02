@@ -228,6 +228,24 @@ export function DashboardPage(): ReactElement {
         </div>
       </div>
 
+      {isBackendReady && !isLoading && enabledIntegrationsCount === 0 ? (
+        <Card className="section-card">
+          <div className="guided-recovery-item">
+            <div>
+              <strong>Next step: Connect your first MCP tool</strong>
+              <p className="text-muted" style={{ marginTop: '0.25rem' }}>
+                No integrations are enabled yet. Use Guided Setup to connect a
+                tool in plain English before running AI Agent tasks.
+              </p>
+            </div>
+            <Button variant="primary" onClick={() => navigate('guided')}>
+              <SparklesIcon size={15} />
+              Start Guided Setup
+            </Button>
+          </div>
+        </Card>
+      ) : null}
+
       {!isLoading && !isBackendReady ? (
         <Card className="section-card dash-offline-card">
           <EmptyState
