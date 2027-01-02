@@ -263,6 +263,8 @@ It is responsible for:
 - Creating configuration backups before editing
 - Verifying the setup and reporting progress to the backend
 
+You can connect it in one click from the Dashboard's **Local Agent** card by clicking **Generate Pairing Command**—which creates a temporary 5-minute pairing code (`PAIR-XXXXXX`) and a ready-to-run `uvx` command (no repo cloning or manual token setup required).
+
 The Local Agent is required for local installation and configuration, and is optional when only running cloud-based AI requirement analysis.
 
 ### 10. Activity
@@ -400,6 +402,15 @@ npm run dev
 
 Required only when installing/configuring MCP servers locally on your machine:
 
+**Option A — One-Click Pairing Command (No Manual Token Setup):**
+Click **Generate Pairing Command** on the Dashboard's **Local Agent** card and run the generated `uvx` command (exchanges a 5-minute one-time code for a per-device token stored in your OS keyring):
+
+```powershell
+uvx --from "git+https://github.com/NitheshAcharya/mcp-agent.git#subdirectory=local-agent" universal-mcp-local-agent --pair PAIR-XXXXXX --url "https://YOUR_BACKEND_DOMAIN/api/v1"
+```
+
+**Option B — From Local Clone (`local-agent/`):**
+
 ```powershell
 cd local-agent
 python -m venv .venv
@@ -441,7 +452,7 @@ This repository includes automated unit and integration test suites for all thre
 
 - **AI Provider Health & Structured Analysis (`backend/tests/test_ai_phase4.py`, `test_ai_production_readiness.py`):** Verifies cloud provider default ordering (`gemini` → `groq` → `openai`), missing/invalid key handling (`not_configured`, `authentication_failed`), timeouts (`timeout`), secret redaction, and graceful rejection of malformed AI JSON responses—ensuring production deployments fail safely with clear user guidance instead of crashing or leaking secrets.
 - **Setup Plans & Approval Gating (`backend/tests/test_setup_plans_phase6.py`, `frontend/src/test/setupPlans.test.tsx`):** Verifies that setup plans cannot be approved while required information is missing, sensitive permissions stay visible, and plan edits/approvals persist cleanly.
-- **Local Agent Execution & Config Safety (`local-agent/tests/test_local_agent_phase7.py`):** Verifies slotted `InstallResult` serialization, atomic IDE config backups/rollbacks, and secret-free client config generation so local user environments cannot be corrupted.
+- **Local Agent Execution, Pairing & Config Safety (`local-agent/tests/test_local_agent_phase7.py`, `backend/tests/test_agent_pairing.py`):** Verifies single-use pairing code exchange (`POST /api/v1/agents/pair-code` / `/pair`), slotted `InstallResult` serialization, atomic IDE config backups/rollbacks, and secret-free client config generation so local user environments cannot be corrupted.
 - **Frontend Workflows (`frontend/src/test/guidedSetup.test.tsx`, `phase9AgentWorkspace.test.tsx`, `integrationFeatures.test.tsx`):** Verifies the 5-step Guided Setup flow, AI Agent task planning/approval, Settings **Test AI connection** diagnostics, and backend-unreachable error states.
 
 ---
@@ -461,12 +472,6 @@ This repository includes automated unit and integration test suites for all thre
 #### Guided Setup
 ![Guided Setup](docs/screenshots/guided-setup.png)
 
-#### Project Workspace (Requirement Analysis & Recommendations)
-![Project Workspace](docs/screenshots/workspace.png)
-
-#### Integrations
-![Integrations](docs/screenshots/integrations.png)
-
 #### Setup Plans
 ![Setup Plans](docs/screenshots/setup-plans.png)
 
@@ -475,6 +480,3 @@ This repository includes automated unit and integration test suites for all thre
 
 #### AI Agent
 ![AI Agent](docs/screenshots/ai-agent.png)
-
-#### Settings
-![Settings](docs/screenshots/settings.png)
