@@ -3,6 +3,7 @@
 An intelligent, beginner-friendly platform that turns plain-English goals into **AI requirement analysis**, **MCP server recommendations**, **reviewable Setup Plans**, **safe Local Agent installation**, and **AI Agent orchestration**.
 
 - **Live Deployment:** [https://mcp-agent-five.vercel.app/](https://mcp-agent-five.vercel.app/)
+- **Demo Video:** [Watch Prototype Walkthrough (MP4)](docs/demo/prototype-demo.mp4)
 
 ---
 
@@ -386,5 +387,32 @@ This repository includes automated unit and integration test suites for all thre
 ## Deployment & Screenshots
 
 - **Live Web App:** [https://mcp-agent-five.vercel.app/](https://mcp-agent-five.vercel.app/)
+- **Demo Video:** [docs/demo/prototype-demo.mp4](docs/demo/prototype-demo.mp4)
 - For full Vercel + backend deployment instructions and required environment variables, see [docs/guides/vercel-deployment.md](docs/guides/vercel-deployment.md).
 - Keep all real API keys and database credentials out of Git; never commit `.env` files.
+
+### Screenshots
+
+#### Dashboard
+![Dashboard](docs/screenshots/dashboard.png)
+
+#### Guided Setup
+![Guided Setup](docs/screenshots/guided-setup.png)
+
+#### Project Workspace (Requirement Analysis & Recommendations)
+![Project Workspace](docs/screenshots/workspace.png)
+
+#### Integrations
+![Integrations](docs/screenshots/integrations.png)
+
+#### Setup Plans
+![Setup Plans](docs/screenshots/setup-plans.png)
+
+#### Execution Monitor
+![Execution Monitor](docs/screenshots/execution-monitor.png)
+
+#### AI Agent
+![AI Agent](docs/screenshots/ai-agent.png)
+
+#### Settings
+![Settings](docs/screenshots/settings.png)
