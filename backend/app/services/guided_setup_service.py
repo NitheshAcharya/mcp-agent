@@ -412,8 +412,14 @@ class GuidedSetupService:
         discovery_result = self._discovery_service.discover_and_recommend(
             db,
             project.id,
-            DiscoverProjectRequest(include_catalog=True, max_results=8, use_registry=True),
+            DiscoverProjectRequest(include_catalog=True, max_results=8, use_registry=False),
         )
+        if len(discovery_result.recommendations) < 3:
+            discovery_result = self._discovery_service.discover_and_recommend(
+                db,
+                project.id,
+                DiscoverProjectRequest(include_catalog=True, max_results=8, use_registry=True),
+            )
 
         installations = {
             str(inst.server_id): inst

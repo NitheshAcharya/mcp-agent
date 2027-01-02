@@ -138,6 +138,21 @@ class OllamaProvider(AIProvider):
         return self._parse_models_payload(response)
 
     def check_health(self) -> ProviderHealth:
+        if (
+            settings.app_env.strip().lower() != "development"
+            and ("127.0.0.1" in self.base_url or "localhost" in self.base_url)
+        ):
+            return ProviderHealth(
+                provider=self.provider_id,
+                display_name=self.display_name,
+                provider_type=self.provider_type,
+                configured=True,
+                available=False,
+                status="unavailable",
+                default_model=self.default_model,
+                message="Local Ollama runtime is only available in local development.",
+            )
+
         probe_timeout = min(self.timeout, 3.0)
         url = f"{self.base_url}/api/tags"
         try:
