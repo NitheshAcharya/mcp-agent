@@ -49,8 +49,8 @@ export function LocalAgentCard({
   const activeConnected =
     connectedCount || agents.filter((agent) => agent.is_connected).length;
   const quickStartCmd = pairCode
-    ? `python -m local_agent.main --pair ${pairCode} --url "${API_BASE_URL}"`
-    : `python -m local_agent.main --url "${API_BASE_URL}"`;
+    ? `uvx --from "git+https://github.com/NitheshAcharya/mcp-agent.git#subdirectory=local-agent" universal-mcp-local-agent --pair ${pairCode} --url "${API_BASE_URL}"`
+    : `uvx --from "git+https://github.com/NitheshAcharya/mcp-agent.git#subdirectory=local-agent" universal-mcp-local-agent --url "${API_BASE_URL}"`;
 
   const handleGeneratePairCommand = async () => {
     setPairingLoading(true);
@@ -275,7 +275,7 @@ export function LocalAgentCard({
           </div>
           <span className="text-caption text-muted">
             {pairCode
-              ? 'Run this one-time command inside local-agent/ (expires in 5 minutes — no manual token setup needed):'
+              ? 'Run this one-time command anywhere with uv (no repo download needed, expires in 5 minutes):'
               : 'Click "Generate Pairing Command" for a one-time command that connects your computer automatically.'}
           </span>
           {pairError ? (
