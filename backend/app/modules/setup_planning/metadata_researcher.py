@@ -30,7 +30,7 @@ _SHELL_META_TOKENS = (";", "&&", "||", "|", "`", "$(", "\n", "\r", "<", ">")
 _SAFE_PACKAGE_ID_RE = re.compile(r"^[A-Za-z0-9@._/:+-]+$")
 _REVERSE_DNS_ID_RE = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+/[A-Za-z0-9._-]+$")
 FILESYSTEM_ALLOWED_DIRS_MISSING_MSG = (
-    "Specify the exact allowed directory paths before Phase 7 execution."
+    "Specify the exact allowed directory paths before local execution."
 )
 
 _RUNTIME_TO_INSTALL_METHOD: dict[str, InstallationMethod] = {
@@ -223,7 +223,7 @@ VERIFIED_SERVER_PROFILES: dict[str, VerifiedSetupMetadata] = {
                 name="GITHUB_PERSONAL_ACCESS_TOKEN",
                 description=(
                     "GitHub Personal Access Token used by the official Docker server "
-                    "(overrides OAuth if both are present). Do not enter secret values in Phase 6."
+                    "(overrides OAuth if both are present). Secret values are stored only during local execution."
                 ),
                 required=True,
                 is_secret=True,
@@ -521,7 +521,7 @@ VERIFIED_SERVER_PROFILES: dict[str, VerifiedSetupMetadata] = {
                 default_value="",
                 description=(
                     "PostgreSQL connection string argument. May contain credentials; supply "
-                    "only in Phase 7 (Secure Local Agent), never in Phase 6 drafts."
+                    "only during local execution, never in setup plan drafts."
                 ),
                 is_secret=True,
             ),
@@ -592,7 +592,7 @@ VERIFIED_SERVER_PROFILES: dict[str, VerifiedSetupMetadata] = {
                 ),
                 mitigation=(
                     "Use a dedicated read-only PostgreSQL role with minimal table/schema grants, "
-                    "and defer credential injection to Phase 7."
+                    "and defer credential injection to local execution."
                 ),
             ),
         ],
@@ -693,7 +693,7 @@ VERIFIED_SERVER_PROFILES: dict[str, VerifiedSetupMetadata] = {
             ),
         ],
         missing_information=[
-            "Specify the local SQLite database file path before Phase 7 execution.",
+            "Specify the local SQLite database file path before local execution.",
             "Confirm whether to switch to an actively maintained SQLite MCP server.",
         ],
         notes=[
@@ -980,7 +980,7 @@ VERIFIED_SERVER_PROFILES: dict[str, VerifiedSetupMetadata] = {
                 name="NOTION_TOKEN",
                 description=(
                     "Notion internal integration token (recommended simple option). Supply in "
-                    "Phase 7 only."
+                    "local execution only."
                 ),
                 required=False,
                 is_secret=True,
@@ -1013,7 +1013,7 @@ VERIFIED_SERVER_PROFILES: dict[str, VerifiedSetupMetadata] = {
                 ),
                 mitigation=(
                     "Connect only required pages/databases to the integration and supply tokens "
-                    "exclusively via Phase 7 secure secret storage."
+                    "exclusively via secure local secret storage."
                 ),
             ),
         ],
@@ -1032,7 +1032,7 @@ VERIFIED_SERVER_PROFILES: dict[str, VerifiedSetupMetadata] = {
             ),
         ],
         missing_information=[
-            "Specify whether authentication will supply NOTION_TOKEN or OPENAPI_MCP_HEADERS in Phase 7.",
+            "Specify whether authentication will supply NOTION_TOKEN or OPENAPI_MCP_HEADERS during local execution.",
         ],
         notes=[
             "Either NOTION_TOKEN or OPENAPI_MCP_HEADERS must be provided at execution time.",
@@ -1313,7 +1313,7 @@ class SetupMetadataResearcher:
                 ),
                 mitigation=(
                     "Review the linked official documentation and supply any secrets only in "
-                    "Phase 7 (Secure Local Agent)."
+                    "Local Agent execution."
                 ),
             )
         )

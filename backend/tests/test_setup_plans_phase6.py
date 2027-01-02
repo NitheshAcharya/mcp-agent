@@ -738,7 +738,7 @@ def test_filesystem_missing_info_tracks_allowed_directories_dynamically(
     client: TestClient,
     db_session: Session,
 ) -> None:
-    note = "Specify the exact allowed directory paths before Phase 7 execution."
+    note = "Specify the exact allowed directory paths before local execution."
     project_id, _ = _create_project(client)
     fs_server = _seed_server(
         db_session,

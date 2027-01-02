@@ -27,7 +27,6 @@ import {
 } from '../components/ui';
 import { useAppState } from '../hooks';
 import {
-  API_BASE_URL,
   getAiModels,
   getAiProviders,
 } from '../services';
@@ -289,9 +288,9 @@ export function SettingsPage(): ReactElement {
                   <LinkIcon size={15} />
                 </span>
                 <div className="settings-meta-text">
-                  <span className="settings-meta-label">API Base URL</span>
-                  <span className="settings-meta-value settings-meta-value--mono">
-                    {API_BASE_URL}
+                  <span className="settings-meta-label">Backend Connection</span>
+                  <span className="settings-meta-value">
+                    {apiReachable ? 'Connected' : 'Unreachable'}
                   </span>
                 </div>
               </div>

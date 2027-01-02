@@ -242,15 +242,15 @@ def _build_explanation(
 
     if installation_method_verified and installation_target:
         parts.append(
-            f"This Phase 6 setup plan prepares '{server_name}' for Phase 7 (Secure Local Agent) "
+            f"This setup plan prepares '{server_name}' for Local Agent execution "
             f"using verified '{installation_method}' metadata ({installation_target}) over "
-            f"'{transport}' transport. No installation or execution occurs in Phase 6."
+            f"'{transport}' transport. Nothing is installed until you approve and run it."
         )
     else:
         parts.append(
-            f"This Phase 6 setup plan for '{server_name}' could not verify a safe installation "
-            f"method or target ({installation_method}) over '{transport}' transport. No "
-            "installation or execution occurs in Phase 6."
+            f"This setup plan for '{server_name}' could not verify a safe installation "
+            f"method or target ({installation_method}) over '{transport}' transport. Nothing is "
+            "installed during setup planning."
         )
 
     if isinstance(analysis, Mapping):
@@ -261,7 +261,7 @@ def _build_explanation(
     if required_env_vars:
         env_names = ", ".join(env.name for env in required_env_vars)
         parts.append(
-            f"Referenced environment variable names (placeholders only, supplied in Phase 7): "
+            f"Referenced environment variable names (placeholders only, supplied during local execution): "
             f"{env_names}."
         )
     else:

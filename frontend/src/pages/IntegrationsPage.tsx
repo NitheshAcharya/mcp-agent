@@ -1184,7 +1184,7 @@ export function IntegrationsPage(): ReactElement {
       >
         <SectionHeader
           title="Planned Configuration Tools"
-          description="Not yet available — planned for a later phase and not active in this build. These items are non-interactive placeholders only."
+          description="Not yet available — coming in a future update. These items are preview placeholders only."
           badge={<Badge tone="neutral">Planned · Not active</Badge>}
         />
 

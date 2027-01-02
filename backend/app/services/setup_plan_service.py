@@ -117,7 +117,7 @@ class SetupPlanService:
             history_entry = _build_history_entry(
                 action="created",
                 status=built.status,
-                notes="Generated Phase 6 setup plan.",
+                notes="Generated setup plan.",
             )
             plan = repositories.upsert_setup_plan(
                 db,

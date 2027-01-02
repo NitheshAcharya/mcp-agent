@@ -42,7 +42,7 @@ export function FutureCapabilityPanel({
             <span className="future-slot-title">{slot.title}</span>
             <p className="future-slot-copy">{slot.description}</p>
             <span className="future-slot-status">
-              {slot.reservedLabel ?? 'Awaiting future phase'}
+              {slot.reservedLabel ?? 'Coming soon'}
             </span>
           </div>
         ))}

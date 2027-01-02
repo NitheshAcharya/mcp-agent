@@ -1459,7 +1459,7 @@ def record_setup_plan_decision(
             event_type = "setup_plan_approved"
             description = (
                 f"Approved setup plan for '{plan.server.name}' "
-                "(no installation executed in Phase 6)."
+                "(no installation executed during planning)."
             )
         else:
             plan.rejected_at = now

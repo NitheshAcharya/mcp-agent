@@ -754,7 +754,7 @@ export function ExecutionPanel({
       <Card className="section-card exec-panel-card ws-premium-card">
         <SectionHeader
           title="Execution Trace"
-          description="Dispatch approved setup plans to your paired Local Agent for isolated installation, backup-first client config updates, and live progress tracking."
+          description="Run approved setup plans on your Local Agent and watch live step progress."
           badge={
             <div className="badge-row">
               <Badge tone={agentBadge.tone}>{agentBadge.label}</Badge>
@@ -846,9 +846,8 @@ export function ExecutionPanel({
                   <div className="ai-callout-content">
                     <strong>Local Agent Authentication Not Configured</strong>
                     <span>
-                      Configure the shared Local Agent authentication secret on
-                      the backend and Local Agent service before dispatching
-                      local installations.
+                      Set the shared Local Agent secret on the backend and Local
+                      Agent before running local installs.
                     </span>
                   </div>
                 </div>

@@ -81,24 +81,24 @@ export function derivePlanStages(plan: SetupPlan): PlanStage[] {
   return [
     {
       id: 'drafted',
-      label: 'Plan drafted',
+      label: 'Plan Created',
       state: 'complete',
-      detail: `Updated ${formatTimestamp(plan.updated_at)}`,
+      detail: `Created or updated ${formatTimestamp(plan.updated_at)}`,
     },
     {
       id: 'prerequisites',
-      label: 'Prerequisites & config review',
+      label: 'Requirements Review',
       state: prereqState,
       detail:
         missing > 0
-          ? `${missing} missing item${missing === 1 ? '' : 's'}`
-          : `${data.prerequisites.length} prerequisite${data.prerequisites.length === 1 ? '' : 's'} · ${editableFields} config field${editableFields === 1 ? '' : 's'}${secretEnvCount > 0 ? ` · ${secretEnvCount} secret env` : ''}`,
+          ? `${missing} item${missing === 1 ? '' : 's'} of information required`
+          : `${data.prerequisites.length} requirement${data.prerequisites.length === 1 ? '' : 's'} · ${editableFields} setting${editableFields === 1 ? '' : 's'}${secretEnvCount > 0 ? ` · ${secretEnvCount} local key` : ''}`,
     },
     {
       id: 'permissions',
-      label: 'Permissions review',
+      label: 'Permission Review',
       state: permissionsState,
-      detail: `${data.required_permissions.length} scope${data.required_permissions.length === 1 ? '' : 's'}${highRisk > 0 ? ` · ${highRisk} high-risk` : ''}`,
+      detail: `${data.required_permissions.length} permission${data.required_permissions.length === 1 ? '' : 's'}${highRisk > 0 ? ` · ${highRisk} sensitive` : ''}`,
     },
     {
       id: 'approval',
@@ -106,25 +106,25 @@ export function derivePlanStages(plan: SetupPlan): PlanStage[] {
       state: approvalState,
       detail:
         plan.status === 'approved'
-          ? 'Approved for Local Agent'
+          ? 'Approved — ready for Local Agent'
           : plan.status === 'rejected'
             ? 'Rejected'
             : plan.status === 'needs_information'
-              ? 'Blocked by missing info'
+              ? 'Waiting for required information'
               : plan.status === 'under_review'
-                ? 'Under review'
-                : 'Draft — awaiting review',
+                ? 'Awaiting your review'
+                : 'Awaiting your review',
     },
     {
       id: 'handoff',
-      label: 'Local Agent handoff',
+      label: 'Local Agent Execution',
       state: handoffState,
       detail:
         plan.status === 'approved'
-          ? 'Ready — awaiting execution'
+          ? 'Ready to run in Execution Monitor'
           : plan.status === 'rejected'
             ? 'Unavailable'
-            : 'Pending approval',
+            : 'Waiting for approval',
     },
   ];
 }

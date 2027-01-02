@@ -74,7 +74,7 @@ class EnvVarRequirement(BaseModel):
     description: str
     required: bool = True
     is_secret: bool = True
-    supply_phase: str = "Phase 7 (Secure Local Agent)"
+    supply_phase: str = "Local Agent Execution"
 
 
 class PermissionItem(BaseModel):

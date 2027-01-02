@@ -67,17 +67,17 @@ const VIEW_HEADER: Record<
   workspace: {
     title: 'Project Workspace',
     subtitle:
-      'Shape your project brief and development goal, run AI requirement analysis, and shortlist MCP servers for setup planning.',
+      'Describe your project goal, run AI analysis, and pick MCP servers.',
   },
   'setup-plans': {
     title: 'Setup Plans',
     subtitle:
-      'Generate reviewable setup plans, inspect prerequisites, configuration and permissions, and approve plans before any local installation.',
+      'Review permissions and approve MCP plans before local installation.',
   },
   execution: {
     title: 'Execution Monitor',
     subtitle:
-      'Follow approved setup jobs through your Local Agent with live progress, step-by-step stages, and sanitised execution logs.',
+      'Track live Local Agent installs, step progress, and logs.',
   },
 };
 

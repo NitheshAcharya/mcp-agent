@@ -35,11 +35,9 @@ import {
 } from '../ui';
 import {
   APPROVAL_DISCLAIMER_TEXT,
-  COMPLEXITY_META,
   INSTALL_METHOD_META,
   SetupPlanDecisionDialog,
   SetupPlanDetailModal,
-  STATUS_META,
   type SetupPlanDecisionMode,
 } from './SetupPlanDetailModal';
 import {
@@ -61,12 +59,54 @@ const STATUS_FILTER_OPTIONS: ReadonlyArray<{
   label: string;
 }> = [
   { value: 'all', label: 'All' },
+  { value: 'needs_information', label: 'Information Required' },
+  { value: 'under_review', label: 'Awaiting Review' },
   { value: 'draft', label: 'Draft' },
-  { value: 'needs_information', label: 'Needs Information' },
-  { value: 'under_review', label: 'Under Review' },
-  { value: 'approved', label: 'Approved' },
+  { value: 'approved', label: 'Ready for Local Agent' },
   { value: 'rejected', label: 'Rejected' },
 ];
+
+const FRIENDLY_STATUS: Record<
+  SetupPlanStatus,
+  { label: string; tone: 'neutral' | 'warning' | 'info' | 'success' | 'danger' }
+> = {
+  draft: { label: 'Awaiting your review', tone: 'info' },
+  needs_information: { label: 'Information required', tone: 'warning' },
+  under_review: { label: 'Awaiting your review', tone: 'info' },
+  approved: { label: 'Ready for Local Agent', tone: 'success' },
+  rejected: { label: 'Rejected', tone: 'danger' },
+};
+
+const FRIENDLY_DIFFICULTY: Record<string, string> = {
+  low: 'Simple Setup',
+  medium: 'Standard Setup',
+  high: 'Advanced Setup',
+};
+
+function cleanPlanExplanation(text: string): string {
+  return text
+    .replace(/\bThis Phase 6 setup plan\b/gi, 'This setup plan')
+    .replace(/\bPhase 7 \(Secure Local Agent\)/gi, 'Local Agent execution')
+    .replace(/\bin Phase 6\b/gi, 'during setup planning')
+    .replace(/\bin Phase 7\b/gi, 'during local execution')
+    .replace(/\bPhase 6\b|\bPhase 7\b/gi, 'local');
+}
+
+function describeInstallProcess(method: string, target: string): string {
+  const cleanTarget = target || 'this integration';
+  switch (method) {
+    case 'npm':
+      return `Your Local Agent will install the npm package (${cleanTarget}) and add it to your AI client configuration.`;
+    case 'pypi':
+      return `Your Local Agent will install the Python package (${cleanTarget}) in an isolated environment and configure your AI client.`;
+    case 'docker':
+      return `Your Local Agent will set up the Docker container (${cleanTarget}) and connect it to your AI client.`;
+    case 'remote':
+      return `Your Local Agent will connect your AI client to the hosted remote endpoint (${cleanTarget}).`;
+    default:
+      return `Your Local Agent will prepare and configure ${cleanTarget} for your AI client.`;
+  }
+}
 
 function isAbortedError(err: unknown): boolean {
   return err instanceof ApiError && err.code === 'aborted';
@@ -92,10 +132,18 @@ export function SetupPlansPanel({
   const [generateSuccess, setGenerateSuccess] = useState<string | null>(null);
 
   const [detailPlanId, setDetailPlanId] = useState<string | null>(null);
+  const [expandedPlanIds, setExpandedPlanIds] = useState<Record<string, boolean>>({});
   const [quickDecision, setQuickDecision] = useState<{
     plan: SetupPlan;
     mode: SetupPlanDecisionMode;
   } | null>(null);
+
+  const toggleExpandedPlan = (planId: string) => {
+    setExpandedPlanIds((prev) => ({
+      ...prev,
+      [planId]: !prev[planId],
+    }));
+  };
 
   const loadAbortRef = useRef<AbortController | null>(null);
   const generateAbortRef = useRef<AbortController | null>(null);
@@ -248,7 +296,7 @@ export function SetupPlansPanel({
       <Card className="section-card sp-panel-card ws-premium-card">
         <SectionHeader
           title="Setup Plans & Approval"
-          description="Generate deterministic, reviewable setup plans for selected MCP servers. Configure non-secret options, inspect permissions and security advisories, and approve plans for Local Agent execution. Nothing is installed from this page."
+          description="Review prerequisites, permissions, and approve plans before installing locally."
           badge={
             <Badge tone={approvedCount > 0 ? 'success' : 'neutral'}>
               {plans.length} Plan{plans.length === 1 ? '' : 's'}
@@ -296,10 +344,8 @@ export function SetupPlansPanel({
         <div className="callout callout-info" role="note">
           <InfoIcon size={16} className="ws-callout-icon" />
           <span>
-            <strong>Review &amp; Approval Only:</strong>{' '}
-            {APPROVAL_DISCLAIMER_TEXT} Secret API keys and credentials are never
-            entered in the browser — supply them via your OS keyring or local
-            environment during Local Agent execution.
+            <strong>Review Only:</strong> {APPROVAL_DISCLAIMER_TEXT} Secret keys
+            stay in your local OS keyring.
           </span>
         </div>
 
@@ -501,29 +547,34 @@ export function SetupPlansPanel({
                 planData.server_identifier ||
                 server.registry_identifier ||
                 server.package_name;
-              const statusMeta = STATUS_META[plan.status] ?? STATUS_META.draft;
-              const complexityMeta =
-                COMPLEXITY_META[plan.setup_complexity] ??
-                COMPLEXITY_META.medium;
+              const statusMeta =
+                FRIENDLY_STATUS[plan.status] ?? FRIENDLY_STATUS.draft;
+              const difficultyLabel =
+                FRIENDLY_DIFFICULTY[plan.setup_complexity] ?? 'Standard Setup';
               const methodMeta =
                 INSTALL_METHOD_META[plan.installation_method] ??
                 INSTALL_METHOD_META.unknown;
               const missingCount = planData.missing_information.length;
-              const highRiskCount = planData.required_permissions.filter(
+              const sensitivePermissions = planData.required_permissions.filter(
                 (perm) => perm.risk_level === 'high',
-              ).length;
-              const editableConfigCount =
-                planData.configuration_fields.filter(
-                  (field) => !field.is_secret,
-                ).length;
-              const envVarCount = planData.required_env_vars.length;
-              const secretEnvCount = planData.required_env_vars.filter(
-                (envVar) => envVar.is_secret,
-              ).length;
-              const requiredPrereqCount = planData.prerequisites.filter(
-                (prereq) => prereq.required,
-              ).length;
-              const cannotApprove = plan.status === 'needs_information';
+              );
+              const highRiskCount = sensitivePermissions.length;
+              const cannotApprove =
+                plan.status === 'needs_information' || missingCount > 0;
+              const isExpanded = Boolean(expandedPlanIds[plan.id]);
+
+              const shortDescription =
+                server.description?.trim() ||
+                `Connects ${serverName} to your AI assistant.`;
+
+              const recommendedAction =
+                plan.status === 'approved'
+                  ? 'Run in Execution Monitor'
+                  : plan.status === 'rejected'
+                    ? 'Edit or regenerate plan'
+                    : cannotApprove
+                      ? 'Provide missing information'
+                      : 'Review setup details';
 
               return (
                 <article
@@ -537,9 +588,9 @@ export function SetupPlansPanel({
                       </span>
                       <div className="rec-card-heading">
                         <h3 className="rec-card-name">{serverName}</h3>
-                        <span className="rec-card-identifier text-mono">
-                          {serverIdentifier}
-                        </span>
+                        <p className="text-muted" style={{ margin: '0.2rem 0 0', fontSize: '0.88rem' }}>
+                          {shortDescription}
+                        </p>
                       </div>
                     </div>
                     <div className="ws-plan-header-meta">
@@ -550,125 +601,238 @@ export function SetupPlansPanel({
                     </div>
                   </div>
 
-                  <div className="badge-row">
-                    <Badge tone={complexityMeta.tone}>
-                      {complexityMeta.label}
-                    </Badge>
-                    <Badge tone={methodMeta.tone}>{methodMeta.label}</Badge>
-                    {planData.installation_method_verified ? (
-                      <Badge tone="success">Verified Target</Badge>
-                    ) : null}
-                    {missingCount > 0 ? (
-                      <Badge tone="warning">
-                        {missingCount} Missing Info
-                      </Badge>
-                    ) : null}
-                    {highRiskCount > 0 ? (
-                      <Badge tone="danger">
-                        {highRiskCount} High-Risk Permission
-                        {highRiskCount === 1 ? '' : 's'}
-                      </Badge>
-                    ) : null}
-                    {secretEnvCount > 0 ? (
-                      <Badge tone="neutral">
-                        {secretEnvCount} Secret Env Var
-                        {secretEnvCount === 1 ? '' : 's'}
-                      </Badge>
-                    ) : null}
-                  </div>
-
-                  <PlanStageRail plan={plan} />
-
+                  {/* Key beginner-friendly summary */}
                   <div className="sp-plan-facts">
                     <div className="sp-plan-fact">
-                      <span className="sp-plan-fact-label">Prerequisites</span>
-                      <span className="sp-plan-fact-value">
-                        {planData.prerequisites.length} listed
-                        {requiredPrereqCount > 0
-                          ? ` · ${requiredPrereqCount} required`
-                          : ''}
-                      </span>
+                      <span className="sp-plan-fact-label">Setup difficulty</span>
+                      <span className="sp-plan-fact-value">{difficultyLabel}</span>
                     </div>
                     <div className="sp-plan-fact">
-                      <span className="sp-plan-fact-label">Configuration</span>
+                      <span className="sp-plan-fact-label">Information needed</span>
                       <span className="sp-plan-fact-value">
-                        {editableConfigCount} editable field
-                        {editableConfigCount === 1 ? '' : 's'} · {envVarCount}{' '}
-                        env var{envVarCount === 1 ? '' : 's'}
+                        {missingCount > 0
+                          ? `${missingCount} item${missingCount === 1 ? '' : 's'} required`
+                          : 'None'}
                       </span>
                     </div>
                     <div className="sp-plan-fact">
                       <span className="sp-plan-fact-label">Permissions</span>
                       <span className="sp-plan-fact-value">
-                        {planData.required_permissions.length} scope
-                        {planData.required_permissions.length === 1 ? '' : 's'}
                         {highRiskCount > 0
-                          ? ` · ${highRiskCount} high-risk`
-                          : ' · no high-risk'}
+                          ? `${highRiskCount} sensitive permission${highRiskCount === 1 ? '' : 's'} need attention`
+                          : planData.required_permissions.length > 0
+                            ? `${planData.required_permissions.length} standard permission${planData.required_permissions.length === 1 ? '' : 's'}`
+                            : 'No special permissions'}
                       </span>
                     </div>
                     <div className="sp-plan-fact">
-                      <span className="sp-plan-fact-label">
-                        Installation target
-                      </span>
-                      <span className="sp-plan-fact-value text-mono">
-                        {planData.installation_target || 'Unspecified'}
-                      </span>
+                      <span className="sp-plan-fact-label">Recommended action</span>
+                      <span className="sp-plan-fact-value">{recommendedAction}</span>
                     </div>
                   </div>
 
-                  {planData.explanation ? (
-                    <p className="rec-card-explanation">
-                      {planData.explanation}
-                    </p>
+                  <PlanStageRail plan={plan} />
+
+                  {highRiskCount > 0 ? (
+                    <div className="sp-security-alert" role="note">
+                      <ShieldIcon size={15} />
+                      <span>
+                        <strong>Sensitive Permissions:</strong> {highRiskCount}{' '}
+                        permission{highRiskCount === 1 ? '' : 's'} require your
+                        review before approving.
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {isExpanded ? (
+                    <div className="sp-expanded-details">
+                      <div className="sp-detail-grid">
+                        <div className="sp-detail-section">
+                          <h4>A. What does this integration do?</h4>
+                          <p>{shortDescription}</p>
+                        </div>
+
+                        <div className="sp-detail-section">
+                          <h4>B. What will happen?</h4>
+                          <p>
+                            {describeInstallProcess(
+                              plan.installation_method,
+                              planData.installation_target || serverName,
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="sp-detail-section">
+                          <h4>C. What information is required?</h4>
+                          {missingCount === 0 &&
+                          planData.required_env_vars.length === 0 &&
+                          planData.configuration_fields.length === 0 ? (
+                            <p>No extra API keys or settings are required.</p>
+                          ) : (
+                            <ul>
+                              {planData.missing_information.map((item, idx) => (
+                                <li key={`miss-${idx}`}>
+                                  <strong>Required:</strong> {item}
+                                </li>
+                              ))}
+                              {planData.required_env_vars.map((envVar) => (
+                                <li key={`env-${envVar.name}`}>
+                                  <strong>{envVar.name}</strong>
+                                  {envVar.description
+                                    ? ` — ${envVar.description}`
+                                    : ''}
+                                </li>
+                              ))}
+                              {planData.configuration_fields
+                                .filter((f) => !f.is_secret)
+                                .map((field) => (
+                                  <li key={`cfg-${field.key}`}>
+                                    <strong>{field.label || field.key}</strong>
+                                    {field.description
+                                      ? ` — ${field.description}`
+                                      : ''}
+                                  </li>
+                                ))}
+                            </ul>
+                          )}
+                        </div>
+
+                        <div className="sp-detail-section">
+                          <h4>D. What permissions are requested?</h4>
+                          {planData.required_permissions.length === 0 ? (
+                            <p>No special permissions requested.</p>
+                          ) : (
+                            <ul>
+                              {planData.required_permissions.map((perm, idx) => (
+                                <li key={`perm-${idx}`}>
+                                  <strong>{perm.scope}</strong>
+                                  {perm.risk_level === 'high' ? (
+                                    <Badge tone="danger">
+                                      Sensitive Permission
+                                    </Badge>
+                                  ) : null}
+                                  {perm.description ? (
+                                    <span> — {perm.description}</span>
+                                  ) : null}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+
+                        <div className="sp-detail-section">
+                          <h4>E. Where will it be installed?</h4>
+                          <p className="text-mono">
+                            {planData.installation_target || 'Configured locally'}{' '}
+                            ({methodMeta.label})
+                          </p>
+                        </div>
+
+                        <div className="sp-detail-section">
+                          <h4>F. What happens after approval?</h4>
+                          <p>
+                            Nothing is installed automatically. Once approved,
+                            open the Execution Monitor to run this setup with your
+                            Local Agent.
+                          </p>
+                        </div>
+                      </div>
+
+                      <details className="sp-tech-details">
+                        <summary>Technical Details</summary>
+                        <div className="sp-tech-details-body">
+                          <p>
+                            <strong>Identifier:</strong>{' '}
+                            <code>{serverIdentifier}</code>
+                          </p>
+                          <p>
+                            <strong>Installation Source:</strong>{' '}
+                            {planData.installation_method_verified
+                              ? 'Installation Source Verified'
+                              : 'Unverified source'}
+                          </p>
+                          {planData.runtime_dependencies.length > 0 ? (
+                            <p>
+                              <strong>Runtime Dependencies:</strong>{' '}
+                              {planData.runtime_dependencies.join(', ')}
+                            </p>
+                          ) : null}
+                          {planData.explanation ? (
+                            <p>{cleanPlanExplanation(planData.explanation)}</p>
+                          ) : null}
+                        </div>
+                      </details>
+
+                      <div className="sp-expanded-actions">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={plan.status === 'rejected'}
+                          onClick={() =>
+                            setQuickDecision({ plan, mode: 'reject' })
+                          }
+                        >
+                          Reject
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={cannotApprove || plan.status === 'approved'}
+                          title={
+                            cannotApprove
+                              ? 'Resolve required information before approving this setup.'
+                              : plan.status === 'approved'
+                                ? 'Already ready for Local Agent.'
+                                : APPROVAL_DISCLAIMER_TEXT
+                          }
+                          onClick={() =>
+                            setQuickDecision({ plan, mode: 'approve' })
+                          }
+                        >
+                          Approve Setup
+                        </Button>
+                      </div>
+                    </div>
                   ) : null}
 
                   <div className="sp-card-footer">
                     <span className="text-caption text-muted">
                       {plan.status === 'approved'
-                        ? 'Approved for Local Agent — execute from the Execution Monitor.'
-                        : plan.status === 'needs_information'
-                          ? 'Resolve missing information before approval.'
+                        ? 'Ready for Local Agent — run from Execution Monitor.'
+                        : cannotApprove
+                          ? 'Information required before approval.'
                           : plan.status === 'rejected'
-                            ? 'Rejected — edit or regenerate to resubmit for review.'
-                            : 'Review configuration and permissions before approval.'}
+                            ? 'Rejected — edit or regenerate to try again.'
+                            : 'Review details and approve when ready.'}
                     </span>
 
                     <div className="action-row">
                       <Button
                         size="sm"
                         variant="secondary"
-                        onClick={() => setDetailPlanId(plan.id)}
+                        aria-expanded={isExpanded}
+                        onClick={() => toggleExpandedPlan(plan.id)}
                       >
-                        View / Edit Plan
+                        {isExpanded ? 'Hide Details' : 'View Details'}
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={plan.status === 'rejected'}
-                        onClick={() =>
-                          setQuickDecision({ plan, mode: 'reject' })
-                        }
-                      >
-                        Reject
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        disabled={cannotApprove || plan.status === 'approved'}
-                        title={
-                          cannotApprove
-                            ? 'Resolve missing information before approving this plan.'
-                            : plan.status === 'approved'
-                              ? 'Already approved for Local Agent execution.'
-                              : APPROVAL_DISCLAIMER_TEXT
-                        }
-                        onClick={() =>
-                          setQuickDecision({ plan, mode: 'approve' })
-                        }
-                      >
-                        Approve
-                      </Button>
+                      {plan.status === 'approved' && onOpenExecution ? (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={onOpenExecution}
+                        >
+                          <PlayIcon size={14} />
+                          Execution Monitor
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={() => setDetailPlanId(plan.id)}
+                        >
+                          Review Setup
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </article>
