@@ -1,6 +1,5 @@
 import { useMemo, useState, type FormEvent, type ReactElement } from 'react';
 import {
-  ActivityIcon,
   ArrowRightIcon,
   Badge,
   Button,
@@ -15,7 +14,7 @@ import {
   Textarea,
   TrashIcon,
 } from '../components/ui';
-import { ActivityFeed, NewProjectModal } from '../components/workspace';
+import { NewProjectModal } from '../components/workspace';
 import {
   DashboardKpiRow,
   IntegrationHealthCard,
@@ -72,7 +71,6 @@ export function DashboardPage(): ReactElement {
     activeProject,
     activeProjectId,
     mcpServers,
-    activityLog,
     backendHealth,
     apiReachable,
     isLoading,
@@ -446,35 +444,16 @@ export function DashboardPage(): ReactElement {
         />
       </div>
 
-      {/* Recent execution activity + backend activity timeline */}
-      <div className="dash-two-col dash-two-col-even">
-        <RecentExecutionsCard
-          jobs={insights.jobs}
-          loading={insights.jobsLoading}
-          error={insights.jobsError}
-          hasActiveProject={Boolean(activeProject)}
-          servers={mcpServers}
-          onRetry={() => void insights.refresh()}
-          onOpenExecution={() => navigate('execution')}
-        />
-        <Card className="dash-panel-card dash-activity-card" padding="md">
-          <div className="dash-card-head">
-            <div className="dash-card-title-group">
-              <span className="dash-icon-box dash-icon-cyan" aria-hidden="true">
-                <ActivityIcon size={16} />
-              </span>
-              <div>
-                <h3 className="dash-card-title">Recent Backend Activity</h3>
-                <p className="dash-card-subtitle">
-                  Persisted activity_logs for project and integration changes.
-                </p>
-              </div>
-            </div>
-            <Badge tone="neutral">{activityLog.length} events</Badge>
-          </div>
-          <ActivityFeed items={activityLog} maxItems={8} />
-        </Card>
-      </div>
+      {/* Recent execution activity */}
+      <RecentExecutionsCard
+        jobs={insights.jobs}
+        loading={insights.jobsLoading}
+        error={insights.jobsError}
+        hasActiveProject={Boolean(activeProject)}
+        servers={mcpServers}
+        onRetry={() => void insights.refresh()}
+        onOpenExecution={() => navigate('execution')}
+      />
 
       <ProjectsCard
         projects={sortedProjects}
