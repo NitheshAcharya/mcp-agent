@@ -390,7 +390,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.pair_code:
         try:
             paired_token = _exchange_pairing_code(target_api_url, args.pair_code)
-            updates["local_agent_token"] = paired_token
+            updates["agent_token"] = paired_token
             if store.is_available():
                 try:
                     store.set_secret("local-agent", "PAIRED_AGENT_TOKEN", paired_token)
@@ -403,7 +403,7 @@ def main(argv: list[str] | None = None) -> None:
     elif not settings.is_agent_token_configured and store.is_available():
         stored_token = store.get_secret("local-agent", "PAIRED_AGENT_TOKEN")
         if stored_token:
-            updates["local_agent_token"] = stored_token
+            updates["agent_token"] = stored_token
 
     runtime_settings = settings.model_copy(update=updates) if updates else settings
 
