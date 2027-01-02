@@ -293,7 +293,7 @@ Execution Monitor
 ```powershell
 cd backend
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
 Create a `.env` file in the repository root (see `.env.example`):
