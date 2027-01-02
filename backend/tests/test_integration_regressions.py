@@ -506,3 +506,9 @@ def test_root_health_alias_supports_platform_health_checks(client: TestClient) -
     assert payload["status"] in {"ok", "degraded"}
     assert payload["service"]
     assert "database" in payload
+
+
+def test_agents_status_disables_http_caching(client: TestClient) -> None:
+    response = client.get(f"{API}/agents/status")
+    assert response.status_code == 200
+    assert response.headers.get("cache-control") == "no-store"

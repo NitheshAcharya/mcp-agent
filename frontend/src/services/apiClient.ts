@@ -97,6 +97,7 @@ export async function apiRequest<T>(
       headers,
       body: serializedBody,
       signal: controller.signal,
+      cache: 'no-store',
     });
 
     if (response.status === 204) {

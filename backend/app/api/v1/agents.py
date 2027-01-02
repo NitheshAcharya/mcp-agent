@@ -9,7 +9,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Response, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -60,8 +60,9 @@ def _format_os_info(raw_os_info: Any) -> str:
 
 
 @router.get("/status", response_model=AgentsStatusResponse)
-def get_agents_status(db: DbSession) -> AgentsStatusResponse:
+def get_agents_status(db: DbSession, response: Response) -> AgentsStatusResponse:
     """Return persisted local companion agents merged with live WebSocket state."""
+    response.headers["Cache-Control"] = "no-store"
     return execution_service.get_agents_status(db, hub=agent_hub)
 
 

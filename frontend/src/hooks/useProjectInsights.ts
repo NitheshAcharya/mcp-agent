@@ -232,6 +232,38 @@ export function useProjectInsights(
     };
   }, [load]);
 
+  useEffect(() => {
+    if (!backendReady) return;
+    let active = true;
+    const pollAgents = () => {
+      void fetchAgentsStatusShared(true)
+        .then((agentsStatus) => {
+          if (!active) return;
+          setSnapshot((previous) => ({
+            ...previous,
+            agentsStatus,
+            agentsLoading: false,
+            agentsError: null,
+          }));
+        })
+        .catch((error: unknown) => {
+          if (!active || isAborted(error)) return;
+          setSnapshot((previous) => ({
+            ...previous,
+            agentsError: getErrorMessage(
+              error,
+              'Unable to check Local Agent status.',
+            ),
+          }));
+        });
+    };
+    const intervalId = globalThis.setInterval(pollAgents, 10000);
+    return () => {
+      active = false;
+      globalThis.clearInterval(intervalId);
+    };
+  }, [backendReady]);
+
   const refresh = useCallback(async () => {
     await load(false);
   }, [load]);
