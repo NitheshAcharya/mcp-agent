@@ -1,4 +1,26 @@
+<div align="center">
+
 # Universal MCP Agent
+
+### Turn a plain-English goal into a ready-to-use MCP workspace.
+
+<p>
+  <a href="https://mcp-agent-five.vercel.app/"><strong>Open Live Demo</strong></a>
+  ·
+  <a href="docs/guides/getting-started.md">Get Started</a>
+  ·
+  <a href="docs/architecture/overview.md">Architecture</a>
+</p>
+
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=20232a&style=flat-square)
+![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white&style=flat-square)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white&style=flat-square)
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white&style=flat-square)
+![Status](https://img.shields.io/badge/status-prototype-orange?style=flat-square)
+
+</div>
+
+> **Prototype status:** The Vercel frontend is available, but the production backend, database, AI provider, and Local Agent must be configured separately for the full workflow to run.
 
 An intelligent, beginner-friendly platform that turns plain-English goals into **AI requirement analysis**, **MCP server recommendations**, **reviewable Setup Plans**, **safe Local Agent installation**, and **AI Agent orchestration**.
 
@@ -6,6 +28,46 @@ An intelligent, beginner-friendly platform that turns plain-English goals into *
 - **Demo Video:** [Watch Prototype Walkthrough (MP4)](docs/demo/prototype-demo.mp4)
 
 ---
+
+## Contents
+
+- [What it does](#what-it-does)
+- [How it works](#how-it-works)
+- [Features](#feature-by-feature-guide)
+- [Architecture](#architecture-overview)
+- [Run locally](#running-locally)
+- [AI providers](#tech-stack)
+- [Security](#architecture-overview)
+- [Testing](#automated-tests--verification)
+- [Deployment](#deployment--screenshots)
+
+## What it does
+
+Universal MCP Agent helps a beginner go from:
+
+> “I want to build a website from my Figma design and manage the code in GitHub.”
+
+to a reviewed, configurable workspace with the MCP integrations needed to do the work.
+
+It analyzes the goal, recommends MCP servers, creates a setup plan, and—after explicit approval—can use a local companion to install and configure them.
+
+## How it works
+
+```text
+Describe your goal
+        ↓
+AI requirement analysis
+        ↓
+MCP discovery and recommendations
+        ↓
+Review a setup plan
+        ↓
+Approve the changes
+        ↓
+Local Agent installs and verifies MCPs
+        ↓
+Work with the connected AI Agent
+```
 
 ## Problem Statement
 
