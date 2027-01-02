@@ -24,6 +24,22 @@ export function isExecutionJobActive(status: string): boolean {
   return ACTIVE_EXECUTION_STATUSES.has(status as ExecutionJobStatus);
 }
 
+export interface AgentPairCodeResponse {
+  code: string;
+  expires_in_seconds: number;
+  expires_at: string;
+}
+
+export function createAgentPairCode(
+  signal?: AbortSignal,
+): Promise<AgentPairCodeResponse> {
+  return apiRequest<AgentPairCodeResponse>('/agents/pair-code', {
+    method: 'POST',
+    signal,
+    timeoutMs: EXECUTION_TIMEOUT_MS,
+  });
+}
+
 export interface ListProjectExecutionJobsParams {
   status?: ExecutionJobStatus | '';
   limit?: number;

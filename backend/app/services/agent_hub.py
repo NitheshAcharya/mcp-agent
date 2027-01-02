@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+import secrets
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import WebSocket
@@ -18,12 +19,14 @@ logger = logging.getLogger(__name__)
 
 
 def verify_agent_token(provided_token: str | None) -> bool:
-    """Fail-closed constant-time verification for local agent shared tokens."""
-    expected = settings.local_agent_token.strip()
+    """Fail-closed constant-time verification for local agent shared or paired tokens."""
     candidate = (provided_token or "").strip()
-    if not expected or not candidate:
+    if not candidate:
         return False
-    return hmac.compare_digest(candidate, expected)
+    expected = settings.local_agent_token.strip()
+    if expected and hmac.compare_digest(candidate, expected):
+        return True
+    return agent_hub.is_valid_paired_token(candidate)
 
 
 class AgentHub:
@@ -34,6 +37,38 @@ class AgentHub:
         self._pending_requests: dict[str, tuple[str, asyncio.Future[dict[str, Any]]]] = {}
         self._lock = asyncio.Lock()
         self._last_auth_error: str | None = None
+        self._pairing_codes: dict[str, datetime] = {}
+        self._paired_tokens: set[str] = set()
+
+    def create_pairing_code(self, ttl_seconds: int = 300) -> tuple[str, datetime]:
+        """Generate a short-lived, single-use pairing code for a local agent."""
+        now = datetime.now(UTC)
+        expired = [k for k, exp in self._pairing_codes.items() if exp <= now]
+        for k in expired:
+            self._pairing_codes.pop(k, None)
+
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        suffix = "".join(secrets.choice(alphabet) for _ in range(6))
+        code = f"PAIR-{suffix}"
+        expires_at = now + timedelta(seconds=ttl_seconds)
+        self._pairing_codes[code] = expires_at
+        return code, expires_at
+
+    def exchange_pairing_code(self, raw_code: str) -> str | None:
+        """Validate and consume a pairing code, returning a per-device agent token."""
+        code = (raw_code or "").strip().upper()
+        if not code:
+            return None
+        expires_at = self._pairing_codes.pop(code, None)
+        if expires_at is None or expires_at <= datetime.now(UTC):
+            return None
+        token = f"agt_{secrets.token_urlsafe(32)}"
+        self._paired_tokens.add(token)
+        return token
+
+    def is_valid_paired_token(self, candidate: str) -> bool:
+        """Constant-time check against active paired device tokens."""
+        return any(hmac.compare_digest(candidate, tok) for tok in self._paired_tokens)
 
     @property
     def last_auth_error(self) -> str | None:

@@ -1,5 +1,10 @@
-import type { ReactElement } from 'react';
-import { formatTimestamp } from '../../services';
+import { useState, type ReactElement } from 'react';
+import {
+  API_BASE_URL,
+  createAgentPairCode,
+  formatTimestamp,
+  getErrorMessage,
+} from '../../services';
 import type { AgentsStatusResponse } from '../../types';
 import {
   AlertTriangleIcon,
@@ -34,9 +39,44 @@ export function LocalAgentCard({
   onRetry,
   onOpenExecution,
 }: LocalAgentCardProps): ReactElement {
+  const [copiedCmd, setCopiedCmd] = useState(false);
+  const [pairingLoading, setPairingLoading] = useState(false);
+  const [pairCode, setPairCode] = useState<string | null>(null);
+  const [pairError, setPairError] = useState<string | null>(null);
   const state = deriveAgentState(agentsStatus, loading, error);
   const agents = agentsStatus?.agents ?? [];
   const connectedCount = agentsStatus?.connected_count ?? 0;
+  const activeConnected =
+    connectedCount || agents.filter((agent) => agent.is_connected).length;
+  const quickStartCmd = pairCode
+    ? `python -m local_agent.main --pair ${pairCode} --url "${API_BASE_URL}"`
+    : `python -m local_agent.main --url "${API_BASE_URL}"`;
+
+  const handleGeneratePairCommand = async () => {
+    setPairingLoading(true);
+    setPairError(null);
+    setCopiedCmd(false);
+    try {
+      const res = await createAgentPairCode();
+      setPairCode(res.code);
+    } catch (err) {
+      setPairError(
+        getErrorMessage(err, 'Could not generate a pairing command.'),
+      );
+    } finally {
+      setPairingLoading(false);
+    }
+  };
+
+  const handleCopyCommand = async () => {
+    try {
+      await navigator.clipboard.writeText(quickStartCmd);
+      setCopiedCmd(true);
+      window.setTimeout(() => setCopiedCmd(false), 2000);
+    } catch {
+      // Clipboard API unavailable in non-secure contexts
+    }
+  };
 
   return (
     <Card className="dash-panel-card dash-agent-card" padding="md">
@@ -194,6 +234,75 @@ export function LocalAgentCard({
           </ul>
         </>
       )}
+
+      {isBackendReady && !loading && activeConnected === 0 ? (
+        <div
+          style={{
+            marginTop: '0.75rem',
+            padding: '0.75rem',
+            borderRadius: '8px',
+            border: '1px solid var(--border-default)',
+            background: 'var(--bg-subtle)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.5rem',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.5rem',
+              flexWrap: 'wrap',
+            }}
+          >
+            <strong style={{ fontSize: '0.84rem' }}>
+              Connect Your Local Agent (Optional for Cloud Analysis)
+            </strong>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={pairingLoading}
+              onClick={() => void handleGeneratePairCommand()}
+            >
+              {pairingLoading
+                ? 'Generating…'
+                : pairCode
+                  ? 'New Pairing Code'
+                  : 'Generate Pairing Command'}
+            </Button>
+          </div>
+          <span className="text-caption text-muted">
+            {pairCode
+              ? 'Run this one-time command inside local-agent/ (expires in 5 minutes — no manual token setup needed):'
+              : 'Click "Generate Pairing Command" for a one-time command that connects your computer automatically.'}
+          </span>
+          {pairError ? (
+            <span style={{ color: '#f87171', fontSize: '0.82rem' }}>
+              {pairError}
+            </span>
+          ) : null}
+          {pairCode ? (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.5rem',
+                flexWrap: 'wrap',
+              }}
+            >
+              <code style={{ fontSize: '0.78rem', wordBreak: 'break-all' }}>
+                {quickStartCmd}
+              </code>
+              <Button size="sm" variant="secondary" onClick={() => void handleCopyCommand()}>
+                {copiedCmd ? 'Copied!' : 'Copy Command'}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="dash-card-footer-row">
         <Button size="sm" variant="secondary" onClick={onOpenExecution}>

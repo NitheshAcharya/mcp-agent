@@ -51,10 +51,12 @@ export {
   cancelExecutionJob,
   createExecutionJob,
   getAgentsStatus,
+  createAgentPairCode,
   getExecutionJob,
   isExecutionJobActive,
   listProjectExecutionJobs,
   retryExecutionJob,
+  type AgentPairCodeResponse,
   type ListProjectExecutionJobsParams,
 } from './executionApi';
 

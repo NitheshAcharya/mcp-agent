@@ -102,6 +102,7 @@ export function GuidedSetupPage(): ReactElement {
   const [installStatus, setInstallStatus] =
     useState<GuidedStatusResponse | null>(null);
 
+  const [copiedAgentCmd, setCopiedAgentCmd] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadReadiness = useCallback(async () => {
@@ -370,12 +371,31 @@ export function GuidedSetupPage(): ReactElement {
             ) : null}
           </div>
           {!readiness.aiReady || !readiness.localAgentConnected ? (
-            <span className="text-muted" style={{ fontSize: '0.84rem' }}>
-              {readiness.recoveryHints[0]?.description ||
-                (!readiness.localAgentConnected
-                  ? 'Start the Local Companion on your computer to install and test tools locally.'
-                  : '')}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <span className="text-muted" style={{ fontSize: '0.84rem' }}>
+                {readiness.recoveryHints[0]?.description ||
+                  (!readiness.localAgentConnected
+                    ? 'Start the Local Companion on your computer to install and test tools locally.'
+                    : '')}
+              </span>
+              {!readiness.localAgentConnected ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    void navigator.clipboard
+                      ?.writeText('cd local-agent && python -m local_agent.main')
+                      .then(() => {
+                        setCopiedAgentCmd(true);
+                        window.setTimeout(() => setCopiedAgentCmd(false), 2000);
+                      })
+                      .catch(() => {});
+                  }}
+                >
+                  {copiedAgentCmd ? 'Command Copied!' : 'Copy Start Command'}
+                </Button>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : null}

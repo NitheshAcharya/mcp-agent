@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import importlib.util
 import logging
@@ -9,6 +10,8 @@ import shutil
 import signal
 import sys
 from typing import Any
+
+import httpx
 
 from local_agent.communication.ws_client import AgentWebSocketClient, JobHandler, RpcHandler
 from local_agent.config_management.credentials import (
@@ -356,20 +359,63 @@ async def _run_agent(agent_settings: Settings) -> None:
         await monitor.stop()
 
 
-def main() -> None:
+def _exchange_pairing_code(api_url: str, pair_code: str) -> str:
+    """Exchange a one-time pairing code for a per-device agent token."""
+    endpoint = f"{api_url.rstrip('/')}/agents/pair"
+    resp = httpx.post(endpoint, json={"code": pair_code.strip()}, timeout=15.0)
+    resp.raise_for_status()
+    data = resp.json()
+    token = str(data.get("agent_token") or "").strip()
+    if not token:
+        raise ValueError("Backend did not return an agent_token.")
+    return token
+
+
+def main(argv: list[str] | None = None) -> None:
     """Entrypoint for the Universal MCP Agent local companion."""
+    parser = argparse.ArgumentParser(description="Universal MCP Local Companion Agent")
+    parser.add_argument("--pair", dest="pair_code", help="One-time pairing code from the dashboard")
+    parser.add_argument("--url", dest="backend_url", help="Backend API base URL (ending in /api/v1)")
+    args, _ = parser.parse_known_args(argv)
+
     _configure_logging(settings.log_level)
 
-    if not settings.is_agent_token_configured:
+    updates: dict[str, Any] = {}
+    if args.backend_url:
+        updates["backend_api_url"] = args.backend_url.strip().rstrip("/")
+
+    target_api_url = str(updates.get("backend_api_url") or settings.backend_api_url)
+    store = CredentialStore()
+
+    if args.pair_code:
+        try:
+            paired_token = _exchange_pairing_code(target_api_url, args.pair_code)
+            updates["local_agent_token"] = paired_token
+            if store.is_available():
+                try:
+                    store.set_secret("local-agent", "PAIRED_AGENT_TOKEN", paired_token)
+                except CredentialStoreError:
+                    pass
+            logger.info("Successfully paired Local Agent with %s.", target_api_url)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("Failed to pair Local Agent with code %r: %s", args.pair_code, exc)
+            sys.exit(1)
+    elif not settings.is_agent_token_configured and store.is_available():
+        stored_token = store.get_secret("local-agent", "PAIRED_AGENT_TOKEN")
+        if stored_token:
+            updates["local_agent_token"] = stored_token
+
+    runtime_settings = settings.model_copy(update=updates) if updates else settings
+
+    if not runtime_settings.is_agent_token_configured:
         logger.error(
-            "Refusing to start: LOCAL_AGENT_TOKEN is not set. "
-            "Configure LOCAL_AGENT_TOKEN in root .env or local-agent/.env "
-            "so it matches the backend LOCAL_AGENT_TOKEN."
+            "Refusing to start: no LOCAL_AGENT_TOKEN or paired device token found. "
+            "Click 'Generate Pairing Command' on the dashboard and run with --pair PAIR-XXXXXX."
         )
         sys.exit(1)
 
     try:
-        asyncio.run(_run_agent(settings))
+        asyncio.run(_run_agent(runtime_settings))
     except KeyboardInterrupt:
         logger.info("Local agent interrupted; exiting.")
 

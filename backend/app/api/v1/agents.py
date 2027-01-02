@@ -9,7 +9,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Response, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -64,6 +65,50 @@ def get_agents_status(db: DbSession, response: Response) -> AgentsStatusResponse
     """Return persisted local companion agents merged with live WebSocket state."""
     response.headers["Cache-Control"] = "no-store"
     return execution_service.get_agents_status(db, hub=agent_hub)
+
+
+class PairCodeResponse(BaseModel):
+    code: str
+    expires_in_seconds: int
+    expires_at: str
+
+
+class PairExchangeRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=32)
+
+
+class PairExchangeResponse(BaseModel):
+    agent_token: str
+    token_type: str = "bearer"
+
+
+@router.post("/pair-code", response_model=PairCodeResponse)
+def create_agent_pair_code(response: Response) -> PairCodeResponse:
+    """Create a short-lived one-time pairing code so users can connect without manual tokens."""
+    response.headers["Cache-Control"] = "no-store"
+    ttl = 300
+    code, expires_at = agent_hub.create_pairing_code(ttl_seconds=ttl)
+    return PairCodeResponse(
+        code=code,
+        expires_in_seconds=ttl,
+        expires_at=expires_at.isoformat(),
+    )
+
+
+@router.post("/pair", response_model=PairExchangeResponse)
+def exchange_agent_pair_code(
+    payload: PairExchangeRequest,
+    response: Response,
+) -> PairExchangeResponse:
+    """Exchange a one-time pairing code for a per-device Local Agent token."""
+    response.headers["Cache-Control"] = "no-store"
+    token = agent_hub.exchange_pairing_code(payload.code)
+    if token is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Pairing code is invalid or expired. Generate a new pairing command from the dashboard.",
+        )
+    return PairExchangeResponse(agent_token=token)
 
 
 @router.websocket("/ws")
