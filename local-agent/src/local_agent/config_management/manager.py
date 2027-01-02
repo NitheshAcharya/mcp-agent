@@ -129,15 +129,14 @@ class ConfigManager:
     ) -> dict[str, Any]:
         """Adapter method matching JobExecutor's config_manager interface."""
         _ = server_name
-        install_dict = (
-            install_result.model_dump()
-            if hasattr(install_result, "model_dump")
-            else (
-                vars(install_result)
-                if hasattr(install_result, "__dict__")
-                else dict(install_result)
-            )
-        )
+        if hasattr(install_result, "to_dict") and callable(install_result.to_dict):
+            install_dict = install_result.to_dict()
+        elif hasattr(install_result, "model_dump") and callable(install_result.model_dump):
+            install_dict = install_result.model_dump()
+        elif hasattr(install_result, "__dict__"):
+            install_dict = vars(install_result)
+        else:
+            install_dict = dict(install_result)
         outcome = self.apply_configuration(
             plan_data=plan_data,
             install_result=install_dict,

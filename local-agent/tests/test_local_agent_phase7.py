@@ -999,3 +999,38 @@ def test_config_manager_all_clients_backup_overwrite_corrupt_and_rollback(
     assert corrupt_res.success is False
     assert corrupt_res.status == "failed"
     assert corrupt_path.read_text(encoding="utf-8") == "{not valid json"
+
+
+def test_config_manager_configure_server_accepts_slotted_install_result(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    fake_kr = _FakeKeyringModule()
+    monkeypatch.setitem(sys.modules, "keyring", fake_kr)
+    appdata_dir = tmp_path / "appdata"
+    (appdata_dir / "Claude").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("APPDATA", str(appdata_dir))
+
+    manager = ConfigManager(tmp_path / "backups", CredentialStore())
+    result = InstallResult(
+        success=True,
+        installation_method="remote",
+        target="https://mcp.figma.com/mcp",
+        installed_version=None,
+        install_path=None,
+        message="Validated remote MCP endpoint",
+    )
+    outcome = manager.configure_server(
+        target_client="claude_desktop",
+        server_name="figma",
+        install_result=result,
+        plan_data={
+            "server_identifier": "figma",
+            "installation_method": "remote",
+            "installation_target": "https://mcp.figma.com/mcp",
+        },
+        user_config={},
+        overwrite_approved=True,
+    )
+    assert outcome["applied"] is True, outcome
+    assert outcome["status"] == "configured"

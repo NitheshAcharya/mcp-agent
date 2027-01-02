@@ -8,7 +8,7 @@ import type {
 import { apiRequest } from './apiClient';
 
 export function getHealth(signal?: AbortSignal): Promise<BackendHealth> {
-  return apiRequest<BackendHealth>('/health', { signal, timeoutMs: 20000 });
+  return apiRequest<BackendHealth>('/health', { signal, timeoutMs: 60000 });
 }
 
 export function listProjects(signal?: AbortSignal): Promise<ProjectApi[]> {
