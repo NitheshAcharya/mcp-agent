@@ -5,7 +5,14 @@ from dataclasses import dataclass
 from typing import Literal
 
 ProviderType = Literal["local", "cloud"]
-ProviderStatus = Literal["ready", "not_configured", "unavailable", "error"]
+ProviderStatus = Literal[
+    "ready",
+    "not_configured",
+    "unavailable",
+    "authentication_failed",
+    "timeout",
+    "error",
+]
 
 
 @dataclass(frozen=True)
@@ -54,6 +61,11 @@ class AIProvider(ABC):
     @abstractmethod
     def check_health(self) -> ProviderHealth:
         """Check whether the provider is configured and reachable."""
+
+    def probe_connection(self, timeout: float | None = None) -> ProviderHealth:
+        """Actively test live connectivity to the provider without mutating state."""
+        _ = timeout
+        return self.check_health()
 
     @abstractmethod
     def list_models(self) -> list[ProviderModelInfo]:

@@ -84,14 +84,40 @@ class AnalysisService:
             providers=statuses,
         )
 
-    def get_ai_health(self) -> AiHealthResponse:
+    def get_ai_health(
+        self,
+        *,
+        probe: bool = False,
+        provider_id: str | None = None,
+    ) -> AiHealthResponse:
         """Return aggregated health status across all registered AI providers."""
         listing = self.list_providers_status()
-        any_ready = any(item.status == "ready" for item in listing.providers)
+        target_provider_id = registry.resolve_provider_id(provider_id)
+        providers = list(listing.providers)
+
+        if probe:
+            target_provider = self._resolve_provider(provider_id)
+            probed = _to_provider_info(target_provider.probe_connection())
+            replaced = False
+            for idx, item in enumerate(providers):
+                if item.provider == probed.provider:
+                    providers[idx] = probed
+                    replaced = True
+                    break
+            if not replaced:
+                providers.insert(0, probed)
+            target_ready = probed.status == "ready"
+            return AiHealthResponse(
+                status="ok" if target_ready else "degraded",
+                default_provider=target_provider_id,
+                providers=providers,
+            )
+
+        any_ready = any(item.status == "ready" for item in providers)
         return AiHealthResponse(
             status="ok" if any_ready else "degraded",
             default_provider=listing.default_provider,
-            providers=listing.providers,
+            providers=providers,
         )
 
     def list_provider_models(self, provider_id: str | None = None) -> AiModelsResponse:

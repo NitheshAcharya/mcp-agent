@@ -98,6 +98,95 @@ class OpenAIProvider(AIProvider):
             models_count=len(models),
         )
 
+    def probe_connection(self, timeout: float | None = None) -> ProviderHealth:
+        """Perform a lightweight live connectivity check without exposing secrets."""
+        models = self.list_models()
+        if not self.api_key:
+            return ProviderHealth(
+                provider=self.provider_id,
+                display_name=self.display_name,
+                provider_type=self.provider_type,
+                configured=False,
+                available=False,
+                status="not_configured",
+                default_model=self.default_model,
+                message=(
+                    f"{self.display_name} is not configured. "
+                    f"Add {self.api_key_env_var} to the backend environment."
+                ),
+                models_count=len(models),
+            )
+
+        probe_timeout = min(self.timeout if timeout is None else timeout, 8.0)
+        try:
+            import openai
+        except ImportError:
+            return ProviderHealth(
+                provider=self.provider_id,
+                display_name=self.display_name,
+                provider_type=self.provider_type,
+                configured=True,
+                available=False,
+                status="unavailable",
+                default_model=self.default_model,
+                message="The 'openai' Python package is not installed on the backend.",
+                models_count=len(models),
+            )
+
+        try:
+            client = self._get_client(timeout=probe_timeout)
+            client.models.list()
+            return ProviderHealth(
+                provider=self.provider_id,
+                display_name=self.display_name,
+                provider_type=self.provider_type,
+                configured=True,
+                available=True,
+                status="ready",
+                default_model=self.default_model,
+                message=f"{self.display_name} is connected and ready ({self.default_model}).",
+                models_count=len(models),
+            )
+        except openai.AuthenticationError:
+            return ProviderHealth(
+                provider=self.provider_id,
+                display_name=self.display_name,
+                provider_type=self.provider_type,
+                configured=True,
+                available=False,
+                status="authentication_failed",
+                default_model=self.default_model,
+                message=(
+                    f"{self.display_name} authentication failed. "
+                    f"Verify {self.api_key_env_var} in the backend environment."
+                ),
+                models_count=len(models),
+            )
+        except (openai.APITimeoutError, TimeoutError):
+            return ProviderHealth(
+                provider=self.provider_id,
+                display_name=self.display_name,
+                provider_type=self.provider_type,
+                configured=True,
+                available=False,
+                status="timeout",
+                default_model=self.default_model,
+                message=f"{self.display_name} connection test timed out after {probe_timeout:g}s.",
+                models_count=len(models),
+            )
+        except (openai.APIError, OSError):
+            return ProviderHealth(
+                provider=self.provider_id,
+                display_name=self.display_name,
+                provider_type=self.provider_type,
+                configured=True,
+                available=False,
+                status="unavailable",
+                default_model=self.default_model,
+                message=f"{self.display_name} is currently unavailable.",
+                models_count=len(models),
+            )
+
     def list_models(self) -> list[ProviderModelInfo]:
         configured = bool(self.api_key)
         models: list[ProviderModelInfo] = [

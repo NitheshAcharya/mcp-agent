@@ -1,338 +1,390 @@
 # Universal MCP Agent
 
-An intelligent platform for analyzing user requirements, discovering relevant Model Context Protocol (MCP) servers, recommending optimal tool combinations, generating setup plans, and safely managing MCP client configurations on a user's machine.
+An intelligent, beginner-friendly platform that turns plain-English goals into **AI requirement analysis**, **MCP server recommendations**, **reviewable Setup Plans**, **safe Local Agent installation**, and **AI Agent orchestration**.
 
-> **Status:** Phase 7 Complete — Full platform through **Local Agent Execution and MCP Installation** is implemented (backend FastAPI + Supabase PostgreSQL, React + Vite dashboard, AI Requirement Analysis, Official MCP Registry Discovery & Recommendations, Setup Planning & Approval, and authenticated outbound Python Local Agent). Automatic MCP tool invocation and multi-user auth remain deferred to Phase 8+.
+- **Live Deployment:** [https://mcp-agent-five.vercel.app/](https://mcp-agent-five.vercel.app/)
+
+---
+
+## Problem Statement
+
+Modern AI coding assistants and agents rely on **Model Context Protocol (MCP)** servers to connect to external tools like Figma, GitHub, Slack, Notion, and PostgreSQL. However, setting up MCPs manually is difficult—especially for beginners and vibecoders:
+
+- It is hard to know **which MCP servers** you need for a given goal.
+- Installing packages (`npm`, `PyPI`, `Docker`) or configuring remote OAuth/HTTP endpoints requires technical setup.
+- Editing IDE config files (VS Code, Cursor, Claude Desktop) by hand is error-prone and risks breaking existing configurations.
+- Managing API keys and permissions safely without exposing secrets is confusing.
+
+## Our Approach
+
+**Universal MCP Agent** acts as an end-to-end control plane and guided assistant:
+
+1. **Describe your goal in plain English** (e.g., *"Build a React website from my Figma design and manage the code in GitHub"*).
+2. **AI Requirement Analysis** extracts required capabilities, technologies, and potential missing information.
+3. **MCP Discovery & Ranking** matches your requirements against the MCP catalog and official MCP Registry.
+4. **Setup Plans (Safety Checkpoints)** generate a transparent, human-reviewable plan listing what will be installed, required environment variables, and requested permissions—before anything touches your machine.
+5. **Local Companion Agent** safely installs approved MCPs, stores secrets in your local OS keyring, backs up existing IDE configs, and verifies connectivity.
+6. **AI Agent Workspace** plans and executes multi-step MCP tool workflows with human-in-the-loop approval for sensitive actions.
+
+---
+
+## Tech Stack
+
+| Layer | Technology | Responsibility |
+| --- | --- | --- |
+| **Frontend** | React 19, TypeScript, Vite | Interactive web UI for Guided Setup, Dashboard, AI Agent, Project Workspace, MCP Discover, Setup Plans, Execution Monitor, Integrations, Activity, and Settings. |
+| **Backend** | Python, FastAPI, SQLAlchemy, Pydantic | REST API, AI provider orchestration, requirement analysis, MCP registry discovery, recommendation scoring, setup planning, and execution job tracking. |
+| **Database** | PostgreSQL (Supabase) | Persists projects, analyses, MCP server catalog, recommendations, setup plans, execution jobs, and activity logs. |
+| **Local Agent** | Python (WebSocket + OS Keyring) | Lightweight local companion running on your machine to detect MCP clients, back up/update config files, store secrets locally, and execute approved plans. |
+| **AI Providers** | Google Gemini (`gemini-2.5-flash`), Groq (`llama-3.3-70b-versatile`), OpenAI (`gpt-4o-mini`), Ollama (local dev) | Structured JSON requirement analysis, task planning, and summarization. |
+
+---
 
 ## Architecture Overview
 
-The repository is organized as three decoupled applications backed by Supabase PostgreSQL:
-
 ```text
 Frontend (React + Vite)
-   │  HTTP / REST (JSON)
+   │  HTTPS / REST (JSON via VITE_API_BASE_URL)
    ▼
-Backend (Python + FastAPI)  ◄────►  Supabase PostgreSQL
-   │  Local HTTP / WebSocket (JSON)
+Backend (Python + FastAPI)  ◄────►  PostgreSQL (Supabase)
+   │  Outbound WebSocket (JSON + Token Auth)
    ▼
-Local Agent (Python)
-   └── Local MCP client detection, config backup/updates, approved setup execution
+Local Agent (Python on user's machine)
+   └── OS Keyring secrets, IDE config backups, approved MCP installation & tool execution
 ```
 
-### Applications
+> **Security Principle:** AI provider API keys (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`) and `DATABASE_URL` live strictly on the backend environment. The frontend never stores or exposes provider secrets.
 
-| Directory | Stack | Responsibility |
-| --- | --- | --- |
-| `frontend/` | React, Vite, TypeScript | User interface for submitting prompts, inspecting recommendations, reviewing setup plans, and tracking client configuration state. |
-| `backend/` | Python, FastAPI | Core API and modular domain layer for AI, prompt analysis, MCP discovery, recommendations, setup planning, config management policies, and MCP client metadata. |
-| `local-agent/` | Python | Lightweight local companion running on the user's machine to detect installed MCP clients, manage local configuration files safely, and execute approved setup plans. |
-| `database/` | Supabase PostgreSQL | Database configuration, SQL migrations, schema definitions, and seed data for MCP catalogs, analyses, plans, and configuration history. |
-| `docs/` | Markdown | Architecture decision records, API specifications, and developer guides. |
-| `tests/` | pytest / E2E | Cross-service integration and end-to-end test suites. |
+---
 
-### Backend Modular Layout
+## Feature-by-Feature Guide
 
-Domain capabilities live under `backend/app/modules/`:
+### 1. Dashboard
 
-- `ai/` — Model provider abstraction and LLM orchestration.
-- `prompt_analysis/` — Parsing user intent, workflows, and required tool capabilities.
-- `mcp_discovery/` — Searching and normalizing MCP server registries and metadata.
-- `recommendations/` — Ranking and matching MCP servers to analyzed requirements.
-- `setup_planning/` — Producing structured, reviewable installation and configuration plans.
-- `config_management/` — Configuration schemas, validation rules, and diff/state tracking.
-- `mcp_client_management/` — Definitions and metadata for supported MCP clients (e.g., IDEs, desktop clients, CLIs).
+The Dashboard is the starting point.
 
-### Local Agent Modular Layout
+Use it to:
 
-Local machine operations live under `local-agent/src/local_agent/`:
+- Enter a natural-language request (**Describe what you want to build**).
+- Create a new project.
+- Check backend, database, AI, MCP catalog, and Local Agent status.
+- See recent projects and execution activity.
 
-- `core/` — Local runtime settings.
-- `communication/` — Protocol layer for exchanging requests/events with the backend (or local UI bridge).
-- `config_management/` — Safe reading, backing up, validating, and writing local client configuration files.
-- `mcp_client_management/` — Detecting installed MCP clients and their local configuration paths.
-- `setup_execution/` — Controlled execution of user-approved setup plans.
+Example prompt:
 
-## Database (Supabase PostgreSQL)
+> I want to build a website from my Figma design and manage the source code in GitHub.
 
-Version 1 does **not** implement user authentication. Supabase is used strictly as the PostgreSQL database infrastructure for persisting:
+The system saves this as a project goal and opens the project workspace.
 
-- MCP server catalog and capability metadata
-- Prompt analysis runs and recommendations
-- Generated setup plans and execution logs
-- Non-secret configuration metadata and client inventory
+### 2. Guided Setup
 
-Keep all real Supabase keys and database URLs inside untracked `.env` files. Never commit secrets.
+Guided Setup is the easiest beginner workflow.
 
-## Phase 5: MCP Discovery & Recommendation Engine
+Use it when you do not know which MCPs you need.
 
-### Workflow
+You provide a goal such as:
+
+> I want to analyse GitHub repositories and send summaries to Slack.
+
+The system will:
+
+1. Analyze the request.
+2. Identify required capabilities.
+3. Recommend MCP servers.
+4. Create setup plans.
+5. Let you review and approve the setup before installation.
+
+### 3. AI Agent
+
+The AI Agent area is for executing AI tasks after your integrations are connected.
+
+It helps with tasks such as:
+
+- Analyzing a project
+- Selecting eligible connected tools
+- Planning multi-step orchestration with human security review
+- Running approved steps and summarizing results from MCP tools
+
+This is where you prompt the agent once your workspace integrations are ready.
+
+### 4. Project Workspace
+
+The Project Workspace is the detailed control center for one project (available under **Advanced**).
+
+It contains several stages:
+
+- **Project:** Stores project name, description, development goal, and project status.
+- **Requirement Analysis:** The AI reads your prompt and extracts required capabilities, technologies, integration categories, complexity, missing information, and potential risks (e.g., a Figma website request may extract design file access, design token access, component inspection, source-code management, and React/Next.js compatibility).
+- **Recommendations:** Shows MCP servers that match your project, including why each was recommended, capabilities, installation method, risk level, compatibility score, and documentation.
+- **Setup Plans:** Creates a reviewable installation/configuration plan for selected MCPs.
+- **Execution:** Sends approved setup plans to the Local Agent for installation and configuration.
+
+### 5. MCP Discover
+
+MCP Discover is the MCP catalog browser.
+
+Use it when you want to manually search for MCP servers instead of relying on AI recommendations:
+
+- Browse MCP servers across categories
+- Search by name or capability
+- Inspect descriptions and installation methods
+- Check whether a server matches your active project
+
+For beginners, use **Guided Setup** first. **MCP Discover** is most useful when you already know which integration you want.
+
+### 6. Integrations
+
+Integrations shows which MCP servers are connected to a project.
+
+Use it to:
+
+- Enable or disable MCP integrations
+- Run connection health checks and inspect discovered tools
+- Manage project-specific credential references
+- See whether an integration is ready
+
+Example integrations include Figma, GitHub, Slack, Notion, PostgreSQL, and Linear.
+
+### 7. Setup Plans
+
+Setup Plans are safety checkpoints before installation.
+
+The system does not immediately install packages or edit local files. Instead, it creates a plan that you review:
 
 ```text
-Project Requirements (Phase 4 Analysis)
-   │
-   ▼
-MCPRegistryClient (https://registry.modelcontextprotocol.io/v0.1/servers)
-   │  Pagination (cursor) + TTL cache + URL validation + normalization + dedup
-   ▼
-Upsert into public.mcp_servers (additive columns, preserves curated verified entries)
-   │
-   ▼
-RecommendationEngine (hard relevance gate + transparent weighted scoring)
-   │
-   ▼
-Persist ranked rows into public.project_recommendations + activity_logs
-   │
-   ▼
-Frontend Project Workspace (RecommendationsPanel + RecommendationDetailModal)
+Plan Created
+   ↓
+Requirements Review
+   ↓
+Permission Review
+   ↓
+Approval
+   ↓
+Local Agent Execution
 ```
 
-### Registry Integration (`backend/app/modules/mcp_discovery/`)
-- Queries the official MCP Registry API (`GET /v0.1/servers`) with `limit`, `cursor`, and `search` (enforcing the registry's ≥3 Unicode character search rule).
-- Normalizes `server.json` manifests and `_meta["io.modelcontextprotocol.registry/official"]` status metadata.
-- Validates external URLs (`http://` and `https://` only), strips executable shell commands, keeps read-only `install_metadata`, deduplicates by `registry_identifier`, and never falsely labels community entries as `"verified"`.
-- Thread-safe in-memory TTL cache (`MCP_REGISTRY_CACHE_TTL_SECONDS`, default `300s`).
+Use Setup Plans to verify in plain English:
 
-### Scoring Methodology (`backend/app/modules/recommendations/`)
-Default configurable weights sum to **100**:
+- What will be installed
+- Where it will be installed
+- What permissions are requested (with clear **Sensitive Permission** warnings)
+- Which environment variables or inputs are required
+- What happens after approval
 
-| Factor | Weight | Notes |
-| --- | --- | --- |
-| Capability relevance | `40.0` | Exact + conservative alias overlap against required capabilities. |
-| Integration category relevance | `20.0` | Exact match against project integration categories. |
-| Description relevance | `15.0` | Capped supplementary token overlap — never treated as compatibility proof. |
-| Technology compatibility | `15.0` | Explicit service/DB/design tech matching (generic UI frameworks excluded). |
-| Metadata completeness | `10.0` | Description, version, repository/docs URL, transport, package/remote, status. |
+### 8. Execution Monitor
 
-- **Hard relevance gate:** Candidates with zero matched capabilities, zero matched technologies, and zero category score are excluded regardless of metadata completeness.
-- **Minimum threshold:** Candidates below `25.0` or marked `"deprecated"` are excluded.
+Execution Monitor tracks approved installation jobs.
 
-### Key API Endpoints (`/api/v1`)
-- **Health & Activity:** `GET /health`, `GET /activity`
-- **Projects:** `GET/POST /projects`, `GET/PATCH/DELETE /projects/{project_id}`, `GET /projects/{project_id}/activity`
-- **AI Analysis (Phase 4):** `GET /ai/providers`, `GET /ai/models`, `GET /ai/health`, `POST /projects/{project_id}/analyze`, `GET /projects/{project_id}/analyses`
-- **MCP Discovery & Recommendations (Phase 5):**
-  - `POST /projects/{project_id}/discover` (`live_registry` / `registry_partial` / `catalog_fallback`)
-  - `GET /projects/{project_id}/recommendations`
-  - `GET /mcp/servers`, `GET /mcp/servers/{server_id}` (and Phase 3 `/mcp-servers` compatibility alias)
-- **Integrations & Jobs:** `GET /projects/{project_id}/integrations`, `PUT /projects/{project_id}/integrations/{server_id}`, `PATCH /projects/{project_id}/integrations/{integration_id}`, `GET /jobs`, `GET /jobs/{job_id}`
+It shows live job stages:
 
-### Database Migrations (`database/supabase/migrations/`)
-Apply in order via Supabase Dashboard SQL Editor or Supabase CLI (`supabase db push`):
-1. `0001_initial_schema.sql` — Core 6 tables (`projects`, `mcp_servers`, `installations`, `project_integrations`, `execution_jobs`, `activity_logs`) with RLS enabled.
-2. `0002_project_analyses.sql` — Additive `project_analyses` table (RLS enabled).
-3. `0003_mcp_discovery_recommendations.sql` — Extends `mcp_servers` with 8 discovery metadata columns + partial unique index on `registry_identifier`, and adds `project_recommendations` (RLS enabled, zero unrestricted public policies).
-4. `0004_setup_plans.sql` — Adds `setup_plans` (`UNIQUE (project_id, server_id)`, status/complexity/method checks, `updated_at` trigger, RLS enabled, zero public policies).
-5. `0005_local_agents_execution.sql` — Adds `local_agents` (RLS enabled, zero public policies) and extends `execution_jobs` with `setup_plan_id`, `server_id`, `agent_id`, `current_step`, `progress_pct`, `logs`, `error_message`, `started_at`, `completed_at`, and full Phase 7 lifecycle status CHECK constraint.
+```text
+Pending → Queued → Installing → Configuring → Verifying → Completed / Failed / Cancelled / Requires user action
+```
 
-Optional seed: `database/supabase/seed/0001_mcp_servers_seed.sql`.
+Use it to see:
 
-### Environment Variables (`backend/.env.example`)
-- **Database:** `DATABASE_URL`, `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_CONNECT_TIMEOUT`, `DB_ECHO`, `DB_DISABLE_PREPARED_STATEMENTS`, `DEFAULT_DEVICE_ID`
-- **AI Providers:** `AI_DEFAULT_PROVIDER`, `AI_REQUEST_TIMEOUT_SECONDS`, `OLLAMA_BASE_URL`, `OLLAMA_DEFAULT_MODEL`, `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, `OPENAI_BASE_URL`
-- **MCP Registry:** `MCP_REGISTRY_BASE_URL`, `MCP_REGISTRY_TIMEOUT_SECONDS`, `MCP_REGISTRY_CACHE_TTL_SECONDS`, `MCP_REGISTRY_MAX_PAGES`, `MCP_REGISTRY_PAGE_LIMIT`
+- Progress percentage and current step
+- Sanitised execution logs
+- Clear error messages
+- Retry and Cancel actions
 
-### Testing & Verification
+### 9. Local Agent
+
+The Local Agent is a lightweight companion program that runs on your computer.
+
+It is responsible for:
+
+- Installing MCP packages (`npm`, `PyPI`, `Docker`) or validating remote MCP endpoints
+- Storing secrets safely in your local OS keyring
+- Updating local MCP configuration files for VS Code, Cursor, or Claude Desktop
+- Creating configuration backups before editing
+- Verifying the setup and reporting progress to the backend
+
+The Local Agent is required for local installation and configuration, and is optional when only running cloud-based AI requirement analysis.
+
+### 10. Activity
+
+Activity is the audit history page.
+
+It records events such as:
+
+- Project creation
+- Requirement analysis
+- MCP recommendations
+- Integration changes
+- Setup plan approvals
+- Installation jobs and execution outcomes
+
+### 11. Settings
+
+Settings controls application preferences and AI connectivity diagnostics:
+
+- Appearance (`Light`, `Dark`, `System`) and compact interface density
+- Confirmation prompts and banner visibility
+- AI provider and model selection
+- **Test AI connection** button to verify live backend AI provider connectivity and surface actionable setup hints
+- Backend & Database health visibility
+
+> **Note:** AI provider API keys are configured strictly in backend environment variables, never inside the browser frontend.
+
+### 12. System Pulse
+
+System Pulse is the health summary card on the Dashboard.
+
+It checks:
+
+- FastAPI backend connectivity
+- PostgreSQL database status
+- Local Agent status
+- MCP catalog count
+
+Beginners do not need to manage these individually—they serve as clear diagnostic indicators.
+
+---
+
+## Recommended Beginner Workflow
+
+Use the application in this order:
+
+```text
+Dashboard
+   ↓
+Guided Setup
+   ↓
+Requirement Analysis
+   ↓
+Recommendations
+   ↓
+Integrations
+   ↓
+Setup Plan
+   ↓
+Approve
+   ↓
+Execution Monitor
+```
+
+### Example: Building a Website from Figma + GitHub
+
+1. Open **Guided Setup**.
+2. Enter: *"Build a React website from my Figma design and manage the code in GitHub."*
+3. Review the AI requirement analysis.
+4. Confirm the Figma MCP recommendation (and optionally add GitHub MCP).
+5. Review the generated Setup Plan and permissions.
+6. Approve the plan.
+7. Start execution in **Execution Monitor** and wait for the **Local Agent** to configure the tools.
+8. Open **AI Agent** and prompt:
+
+> Inspect the Figma design and create the homepage component structure.
+
+---
+
+## Running Locally
+
+### 1. Prerequisites
+
+- **Python 3.11+**
+- **Node.js 20+** and `npm`
+- **PostgreSQL** (or a Supabase PostgreSQL connection string)
+- At least one AI provider key (`GEMINI_API_KEY`, `GROQ_API_KEY`, or `OPENAI_API_KEY`) — or local **Ollama** for offline development
+
+### 2. Backend Setup (`backend/`)
 
 ```powershell
-# Backend tests & lint (offline / mocked providers & registry, isolated SQLite)
 cd backend
-.\.venv\Scripts\pytest.exe -v tests
-.\.venv\Scripts\ruff.exe check app tests
-
-# Frontend type-check & production build (Windows PowerShell)
-cd ..\frontend
-npm.cmd run build
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-### Known Limitations
-- Keyword-based capability extraction on raw registry manifests can occasionally infer `source_code_management` when non-Git servers mention GitHub in their description.
-- Mounting `mcp_servers.router` under both `/mcp-servers` and `/mcp/servers` logs a harmless FastAPI OpenAPI duplicate-operation-ID warning.
-- Live Supabase DB and live LLM execution require configuring `DATABASE_URL` and either Ollama or `OPENAI_API_KEY` in `backend/.env`.
-- Local agent execution, installation, credential management, and authentication are deferred to Phase 6+.
+Create a `.env` file in the repository root (see `.env.example`):
 
-## Phase 6: MCP Setup Planning & User Approval
-
-### Workflow
-
-```text
-Phase 5 Recommended MCP Servers
-   │  User selects servers in Project Workspace
-   ▼
-SetupMetadataResearcher (verified npm / pypi / docker / remote profiles + official docs)
-   │
-   ▼
-SetupPlanBuilder (prerequisites, runtime deps, env-var NAMES, permissions, security risks)
-   │  Secret & shell-injection validation (security.py)
-   ▼
-Persist in public.setup_plans (RLS enabled, zero secret values)
-   │
-   ▼
-Frontend Review & Approval UI (SetupPlansPanel + SetupPlanDetailModal)
-   │  Edit non-secret config · Regenerate · Approve / Reject (with confirmation)
-   ▼
-Authorized for Phase 7 (NO installation or local execution in Phase 6)
+```env
+APP_ENV=development
+DATABASE_URL=postgresql+psycopg://USER:PASSWORD@HOST:5432/postgres
+AI_DEFAULT_PROVIDER=gemini
+GEMINI_API_KEY=your_gemini_key_here
+GEMINI_DEFAULT_MODEL=gemini-2.5-flash
+CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+LOCAL_AGENT_TOKEN=your_shared_local_agent_secret
 ```
 
-### Supported Verified Installation Methods (`backend/app/modules/setup_planning/`)
-- `npm` — verified npm package identifier (e.g., `@modelcontextprotocol/server-filesystem`)
-- `pypi` — verified Python package identifier
-- `docker` — verified official container image (e.g., `ghcr.io/github/github-mcp-server`)
-- `remote` — verified `http://` / `https://` remote MCP endpoint (e.g., Figma, Linear, Notion)
-- `unknown` — honestly flagged when metadata is insufficient (sets status to `needs_information`)
+Start the backend API:
 
-### Approval Lifecycle
-`draft` / `needs_information` → `under_review` (on non-secret config edit) → `approved` (blocked with `409 Conflict` while `needs_information`) or `rejected`.
-- Editing an `approved` plan automatically clears `approved_at` and moves it back to `under_review` so stale approvals never survive edits.
-- Regenerating rebuilds from latest verified metadata and clears prior approvals.
-- Every state change appends an entry to `approval_history` and logs to `activity_logs` without secret values.
-
-### Phase 6 API Endpoints (`/api/v1`)
-- `POST /projects/{project_id}/setup-plans` (`201 Created`) — Generate setup plans for selected `server_ids`
-- `GET /projects/{project_id}/setup-plans?status=` — List project setup plans
-- `GET /setup-plans/{plan_id}` — Retrieve full setup plan
-- `PATCH /setup-plans/{plan_id}` — Edit non-secret `user_config` (rejects secrets with `400 secret_value_rejected`)
-- `POST /setup-plans/{plan_id}/regenerate` — Rebuild plan from latest verified metadata
-- `POST /setup-plans/{plan_id}/approve` — Explicitly approve plan for Phase 7 (no install/execution)
-- `POST /setup-plans/{plan_id}/reject` — Reject plan with optional notes
-
-### Security Measures
-- Zero shell command execution and zero local filesystem modifications.
-- Recursive secret key & secret value rejection (`validate_non_secret_config`) without ever echoing offending values.
-- Required environment variables are listed by **name only** with `<ENV_VAR_NAME>` placeholders in `proposed_config`.
-- High-risk scopes (`write`, `delete`, `execute`, `shell`, `admin`, `root`, `push`, etc.) are automatically elevated to `risk_level="high"` with `requires_explicit_review=true`.
-- External documentation URLs are restricted strictly to `http://` and `https://`.
-
-### Known Limitations (Phase 6)
-- `@modelcontextprotocol/server-filesystem`'s static profile note (`"Specify the exact allowed directory paths before Phase 7 execution."`) remains in `missing_information` even after `allowed_directories` is supplied in `user_config`.
-- Legacy `@modelcontextprotocol/server-github`, `@modelcontextprotocol/server-postgres`, and `mcp-server-sqlite` profiles reflect their upstream archival/deprecation status and recommend modern alternatives where available.
-- Live persistence of setup plans requires applying `0004_setup_plans.sql` in Supabase SQL Editor.
-
-## Phase 7: Local Agent Execution & MCP Installation
-
-### Architecture
-
-```text
-React Frontend (ExecutionPanel + ExecutionConfirmModal)
-   │  HTTP/JSON  (/api/v1/projects/{id}/execution-jobs, /execution-jobs/{id}, /agents/status)
-   ▼
-FastAPI Backend (AgentHub + ExecutionService)  ◄──►  Supabase PostgreSQL
-   │  Authenticated Outbound WebSocket  (WS /api/v1/agents/ws, header: X-Agent-Token)
-   ▼
-Python Local Agent (local-agent/)
-   ├── JobExecutor (validates approval_status == "approved" before execution)
-   ├── Installation Adapters (npm [--ignore-scripts], pypi [isolated .venv], docker [pull only], remote [read-only probe])
-   ├── ConfigManager (Claude Desktop, Cursor, VS Code — backup + atomic write + schema check + rollback)
-   └── CredentialStore (OS keyring, secret-free JSON configs, outbound log redaction)
-```
-
-### Independent Startup Instructions (3 Terminals — Windows PowerShell)
-
-Set a matching shared secret `LOCAL_AGENT_TOKEN` in your untracked root `.env` (or `backend\.env` and `local-agent\.env`) before starting.
-
-1. **Backend (Terminal 1):**
-   ```powershell
-   cd backend
-   .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-   ```
-2. **Frontend (Terminal 2):**
-   ```powershell
-   cd frontend
-   npm.cmd run dev
-   ```
-3. **Local Agent (Terminal 3):**
-   ```powershell
-   cd local-agent
-   .\.venv\Scripts\python.exe -m local_agent.main
-   ```
-
-### WebSocket Authentication & Security Controls
-- Strictly **outbound** WebSocket initiated by the Local Agent — no inbound execution port is opened on the user's machine.
-- Fail-closed `X-Agent-Token` authentication using constant-time `hmac.compare_digest()` (`4401` close before accept if missing/invalid/unconfigured).
-- Unapproved setup plans are rejected on **both** the backend (`409 Conflict`) and the Local Agent (`ApprovedJobPayload`).
-- All installation adapters use argument arrays with `shell=False`, strict package/image/URL validation, `--ignore-scripts` for npm, isolated `.venv` for PyPI, `docker pull` only (no container execution), SSRF/metadata IP blocking for remote probes, and path-contained rollback.
-- Client JSON configs never store plaintext secrets; secrets are checked via OS `keyring` (`universal-mcp-agent` namespace) and redacted recursively before any outbound WebSocket message or DB log write.
-- Existing config entries are never silently overwritten unless `overwrite_approved=true`, and timestamped backups are created prior to atomic replacement.
-
-### Phase 7 API Endpoints (`/api/v1`)
-- `GET /agents/status` — Live Local Agent connection & capability status
-- `WS /agents/ws` — Authenticated outbound Local Agent WebSocket channel
-- `POST /projects/{project_id}/execution-jobs` (`201`) — Create/dispatch job for an explicitly approved setup plan
-- `GET /projects/{project_id}/execution-jobs` — List execution history for a project
-- `GET /execution-jobs/{job_id}` — Retrieve job status, progress, and sanitized logs
-- `POST /execution-jobs/{job_id}/cancel` — Cancel queued/active execution
-- `POST /execution-jobs/{job_id}/retry` (`201`) — Retry failed/cancelled job (re-verifies plan is still `approved`)
-
-### Execution Lifecycle States
-`pending` → `queued` → `agent_connected` → `validating` → `installing` → `configuring` → `verifying` → `completed` (or `requires_user_action`, `failed`, `cancelled`).
-
-### Testing (All Mocked / Isolated)
 ```powershell
-# Backend tests & lint
-cd backend
-.\.venv\Scripts\pytest.exe -v tests
-.\.venv\Scripts\ruff.exe check app tests
-
-# Local Agent tests & lint
-cd ..\local-agent
-.\.venv\Scripts\pytest.exe -v tests
-.\.venv\Scripts\ruff.exe check src tests
-
-# Frontend type-check & production build
-cd ..\frontend
-npm.cmd run build
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-## Getting Started (Foundation Verification)
+### 3. Frontend Setup (`frontend/`)
 
-### Prerequisites
-
-- Node.js 20+ (and `npm`)
-- Python 3.11+ (with `uv` or `pip`)
-
-### Backend
-
-```bash
-cd backend
-cp .env.example .env
-# Using uv:
-uv venv
-uv pip install -e ".[dev]"
-uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-Health check: `GET http://127.0.0.1:8000/api/v1/health`
-
-### Frontend
-
-```bash
+```powershell
 cd frontend
-cp .env.example .env
 npm install
+```
+
+Create `frontend/.env` (see `frontend/.env.example`):
+
+```env
+VITE_API_BASE_URL=http://127.0.0.1:8000/api/v1
+```
+
+Start the development server:
+
+```powershell
 npm run dev
 ```
 
-Runs at `http://localhost:5173`.
+### 4. Local Companion Agent Setup (`local-agent/`)
 
-### Local Agent
+Required only when installing/configuring MCP servers locally on your machine:
 
-```bash
+```powershell
 cd local-agent
-cp .env.example .env
-uv venv
-uv pip install -e ".[dev]"
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
 ```
 
-(The local agent entrypoint is scaffolded only; runtime server and execution handlers will be implemented in later phases.)
+Set `BACKEND_API_URL=http://127.0.0.1:8000/api/v1` and `LOCAL_AGENT_TOKEN` (matching the backend), then run:
 
-## Environment & Security
+```powershell
+.\.venv\Scripts\python.exe -m local_agent.main
+```
 
-- Copy `.env.example` to `.env` inside each service as needed.
-- Never commit `.env` files, API keys, service role keys, or local client secrets.
-- Authentication is intentionally excluded from Version 1.
+---
 
-## Documentation
+## Automated Tests & Verification
 
-- [Architecture Overview](docs/architecture/overview.md) — System diagram, 3-app boundaries, Phase 1–7 flow, and security model.
-- [API Reference](docs/api/endpoints.md) — `/api/v1` REST endpoints and `WS /api/v1/agents/ws` protocol messages.
-- [Getting Started](docs/guides/getting-started.md) — Environment variables, migrations `0001`–`0005`, 3-terminal startup, tests, and troubleshooting.
-- [Vercel Deployment](docs/guides/vercel-deployment.md) — Deploy the Vite frontend to Vercel, configure `VITE_API_BASE_URL` and backend CORS, and understand backend/Local Agent hosting boundaries.
+This repository includes automated unit and integration test suites for all three components (using isolated mocks/in-memory fixtures so they run without external API keys or a live database).
+
+### How to Run the Tests
+
+1. **Backend Tests & Linter:**
+   ```powershell
+   backend\.venv\Scripts\ruff.exe check backend/app backend/tests
+   backend\.venv\Scripts\python.exe -m pytest backend/tests -q
+   ```
+2. **Local Agent Tests:**
+   ```powershell
+   local-agent\.venv\Scripts\python.exe -m pytest local-agent/tests -q
+   ```
+3. **Frontend Tests, TypeScript Check & Production Build:**
+   ```powershell
+   cd frontend
+   npm test
+   npx tsc --noEmit
+   npm run build
+   ```
+
+### What the Tests Check and Why They Matter
+
+- **AI Provider Health & Structured Analysis (`backend/tests/test_ai_phase4.py`, `test_ai_production_readiness.py`):** Verifies cloud provider default ordering (`gemini` → `groq` → `openai`), missing/invalid key handling (`not_configured`, `authentication_failed`), timeouts (`timeout`), secret redaction, and graceful rejection of malformed AI JSON responses—ensuring production deployments fail safely with clear user guidance instead of crashing or leaking secrets.
+- **Setup Plans & Approval Gating (`backend/tests/test_setup_plans_phase6.py`, `frontend/src/test/setupPlans.test.tsx`):** Verifies that setup plans cannot be approved while required information is missing, sensitive permissions stay visible, and plan edits/approvals persist cleanly.
+- **Local Agent Execution & Config Safety (`local-agent/tests/test_local_agent_phase7.py`):** Verifies slotted `InstallResult` serialization, atomic IDE config backups/rollbacks, and secret-free client config generation so local user environments cannot be corrupted.
+- **Frontend Workflows (`frontend/src/test/guidedSetup.test.tsx`, `phase9AgentWorkspace.test.tsx`, `integrationFeatures.test.tsx`):** Verifies the 5-step Guided Setup flow, AI Agent task planning/approval, Settings **Test AI connection** diagnostics, and backend-unreachable error states.
+
+---
+
+## Deployment & Screenshots
+
+- **Live Web App:** [https://mcp-agent-five.vercel.app/](https://mcp-agent-five.vercel.app/)
+- For full Vercel + backend deployment instructions and required environment variables, see [docs/guides/vercel-deployment.md](docs/guides/vercel-deployment.md).
+- Keep all real API keys and database credentials out of Git; never commit `.env` files.

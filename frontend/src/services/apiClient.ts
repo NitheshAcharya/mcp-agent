@@ -1,8 +1,20 @@
 import type { ApiErrorPayload } from '../types';
 
-const RAW_API_BASE =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
-  'http://127.0.0.1:8000/api/v1';
+const ENV_API_BASE = (
+  import.meta.env.VITE_API_BASE_URL as string | undefined
+)?.trim();
+
+const IS_LOCAL_ONLY_URL = (url: string): boolean =>
+  /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(url);
+
+export const API_CONFIGURATION_ERROR =
+  'Backend is not connected. Check VITE_API_BASE_URL.';
+
+export const isProductionApiMisconfigured =
+  Boolean(import.meta.env.PROD) &&
+  (!ENV_API_BASE || IS_LOCAL_ONLY_URL(ENV_API_BASE));
+
+const RAW_API_BASE = ENV_API_BASE || 'http://127.0.0.1:8000/api/v1';
 
 export const API_BASE_URL = RAW_API_BASE.replace(/\/+$/, '');
 
@@ -64,6 +76,16 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
+  if (isProductionApiMisconfigured) {
+    throw new ApiError(
+      API_CONFIGURATION_ERROR,
+      0,
+      'backend_not_configured',
+      null,
+      true,
+    );
+  }
+
   const { method = 'GET', body, signal, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
 
   const controller = new AbortController();

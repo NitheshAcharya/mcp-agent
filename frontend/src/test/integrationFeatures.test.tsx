@@ -38,6 +38,7 @@ const mockGetAiModels =
   vi.fn<(provider: string, signal?: AbortSignal) => Promise<AiModelsResponse>>();
 const mockListProjectAnalyses =
   vi.fn<(...args: unknown[]) => Promise<ProjectAnalysisRecord[]>>();
+const mockGetAiHealth = vi.fn();
 
 vi.mock('../services', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services')>();
@@ -49,6 +50,7 @@ vi.mock('../services', async (importOriginal) => {
     getAiProviders: (signal?: AbortSignal) => mockGetAiProviders(signal),
     getAiModels: (provider: string, signal?: AbortSignal) =>
       mockGetAiModels(provider, signal),
+    getAiHealth: (options?: unknown) => mockGetAiHealth(options),
     listProjectAnalyses: (...args: unknown[]) => mockListProjectAnalyses(...args),
   };
 });
@@ -558,6 +560,61 @@ describe('SettingsPage cloud provider model loading', () => {
       expect(mockGetAiModels).toHaveBeenCalledWith('groq', expect.anything());
     });
     expect(mockGetAiModels).not.toHaveBeenCalledWith('ollama', expect.anything());
+  });
+
+  it('tests AI connection from SettingsPage and shows actionable fix when not configured', async () => {
+    mockGetAiProviders.mockResolvedValue({
+      default_provider: 'gemini',
+      providers: [
+        {
+          provider: 'gemini',
+          display_name: 'Google Gemini',
+          provider_type: 'cloud',
+          configured: false,
+          available: false,
+          status: 'not_configured',
+          default_model: 'gemini-2.5-flash',
+          message: 'Gemini is not configured. Add GEMINI_API_KEY to the backend environment.',
+          models_count: 3,
+        },
+      ],
+    });
+    mockGetAiModels.mockResolvedValue({ provider: 'gemini', models: [] });
+    mockGetAiHealth.mockResolvedValue({
+      status: 'degraded',
+      default_provider: 'gemini',
+      providers: [
+        {
+          provider: 'gemini',
+          display_name: 'Google Gemini',
+          provider_type: 'cloud',
+          configured: false,
+          available: false,
+          status: 'not_configured',
+          default_model: 'gemini-2.5-flash',
+          message: 'Gemini is not configured. Add GEMINI_API_KEY to the backend environment.',
+          models_count: 3,
+        },
+      ],
+    });
+
+    render(<SettingsPage />);
+
+    const testButton = await screen.findByRole('button', {
+      name: /Test AI connection/i,
+    });
+    fireEvent.click(testButton);
+
+    await waitFor(() => {
+      expect(mockGetAiHealth).toHaveBeenCalledWith({
+        probe: true,
+        provider: 'gemini',
+      });
+    });
+    const statusEl = await screen.findByRole('status');
+    expect(
+      within(statusEl).getByText(/Add GEMINI_API_KEY to the backend environment/i),
+    ).toBeInTheDocument();
   });
 });
 

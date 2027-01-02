@@ -26,5 +26,9 @@ def list_models(
 
 
 @router.get("/health", response_model=AiHealthResponse)
-def ai_health(service: ServiceDep) -> AiHealthResponse:
-    return service.get_ai_health()
+def ai_health(
+    service: ServiceDep,
+    probe: bool = Query(default=False),
+    provider: str | None = Query(default=None, min_length=1, max_length=64),
+) -> AiHealthResponse:
+    return service.get_ai_health(probe=probe, provider_id=provider)

@@ -31,11 +31,22 @@ export function getAiModels(
   });
 }
 
-export function getAiHealth(signal?: AbortSignal): Promise<AiHealthResponse> {
-  return apiRequest<AiHealthResponse>('/ai/health', {
-    signal,
-    timeoutMs: PROVIDER_TIMEOUT_MS,
-  });
+export function getAiHealth(
+  options?: AbortSignal | { probe?: boolean; provider?: string; signal?: AbortSignal },
+): Promise<AiHealthResponse> {
+  const normalized =
+    options && 'aborted' in options ? { signal: options } : options;
+  const params = new URLSearchParams();
+  if (normalized?.probe) params.set('probe', 'true');
+  if (normalized?.provider) params.set('provider', normalized.provider);
+  const query = params.toString();
+  return apiRequest<AiHealthResponse>(
+    query ? `/ai/health?${query}` : '/ai/health',
+    {
+      signal: normalized?.signal,
+      timeoutMs: PROVIDER_TIMEOUT_MS,
+    },
+  );
 }
 
 export function analyzeProject(

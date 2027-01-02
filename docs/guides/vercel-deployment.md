@@ -38,6 +38,24 @@ To support local development alongside production, keep different values per Ver
 - **Production:** `https://api.yourdomain.com/api/v1`
 - **Preview:** your staging backend URL, or the same backend if CORS allows the preview origin.
 
+### Required Backend Environment Variables (Render / Railway / Fly.io)
+
+Configure these on your deployed FastAPI backend (never in Vercel):
+
+```env
+APP_ENV=production
+AI_DEFAULT_PROVIDER=gemini
+GEMINI_API_KEY=...
+GEMINI_DEFAULT_MODEL=gemini-2.5-flash
+DATABASE_URL=...
+CORS_ORIGIN_REGEX=https://([a-zA-Z0-9-]+\.)*vercel\.app
+```
+
+> **Important Security & Architecture Rules:**
+> - **Ollama (`http://127.0.0.1:11434`) is for local development only** — it only works when the backend and Ollama run on the same local machine.
+> - **Vercel frontend cannot directly access your local Ollama.**
+> - **API keys must only exist in the backend environment** (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `DATABASE_URL`). The frontend (`VITE_*`) must never contain AI provider secrets.
+
 ## 3. Deploy
 
 ### Option A — Vercel Dashboard (recommended)

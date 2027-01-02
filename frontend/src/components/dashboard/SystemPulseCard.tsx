@@ -80,7 +80,7 @@ export function SystemPulseCard({
           id: 'api',
           label: 'API',
           value: 'Unreachable',
-          detail: 'FastAPI backend did not respond.',
+          detail: 'Backend is not connected. Check VITE_API_BASE_URL.',
           kind: 'danger',
         };
 
@@ -200,7 +200,7 @@ export function SystemPulseCard({
           </div>
         </div>
         <Badge tone={rawDbReady && !agentsError ? 'success' : 'neutral'}>
-          {rawDbReady && !agentsError ? 'Live' : 'Degraded'}
+          {rawDbReady && !agentsError ? 'Live' : 'Needs Attention'}
         </Badge>
       </div>
 

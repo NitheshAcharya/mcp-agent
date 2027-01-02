@@ -250,14 +250,16 @@ export function DashboardPage(): ReactElement {
             icon={<InfoIcon size={20} />}
             title={
               !apiReachable
-                ? 'Backend API unreachable'
+                ? 'Backend is not connected'
                 : backendHealth?.database.status === 'not_configured'
                   ? 'Database not configured'
-                  : 'Database unavailable'
+                  : 'Database is unavailable'
             }
             description={
-              error ||
-              'Start the FastAPI backend and ensure DATABASE_URL points to a reachable PostgreSQL database to load persisted projects.'
+              !apiReachable
+                ? error || 'Backend is not connected. Check VITE_API_BASE_URL.'
+                : error ||
+                  'Database is unavailable. Check DATABASE_URL on the backend.'
             }
             action={
               <Button
@@ -285,7 +287,7 @@ export function DashboardPage(): ReactElement {
               <div>
                 <div className="badge-row">
                   <h3 className="dash-hero-title">
-                    Build a workspace from natural language
+                    Describe what you want to build
                   </h3>
                   <Badge tone="info">AI workspace builder</Badge>
                 </div>

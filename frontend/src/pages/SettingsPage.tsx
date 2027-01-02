@@ -27,8 +27,10 @@ import {
 } from '../components/ui';
 import { useAppState } from '../hooks';
 import {
+  getAiHealth,
   getAiModels,
   getAiProviders,
+  getErrorMessage,
 } from '../services';
 import type {
   AiProviderMode,
@@ -94,6 +96,13 @@ export function SettingsPage(): ReactElement {
   const [liveLocalModels, setLiveLocalModels] = useState<ProviderModel[]>([]);
   const [liveCloudModels, setLiveCloudModels] = useState<ProviderModel[]>([]);
   const [aiStatusLoading, setAiStatusLoading] = useState(false);
+  const [aiTesting, setAiTesting] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState<{
+    ok: boolean;
+    provider: string;
+    model: string;
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!apiReachable) return undefined;
@@ -237,6 +246,53 @@ export function SettingsPage(): ReactElement {
     setResetSuccessMessage(
       'Local UI preferences were restored to default values. Backend projects and database records were not modified.',
     );
+  };
+
+  const handleTestAiConnection = async () => {
+    setAiTesting(true);
+    setAiTestResult(null);
+    const targetProvider =
+      settings.aiProvider === 'local'
+        ? 'ollama'
+        : activeCloudProvider?.provider ?? 'gemini';
+    const targetModel =
+      settings.aiProvider === 'local'
+        ? settings.localModel
+        : settings.cloudModel;
+
+    try {
+      const health = await getAiHealth({
+        probe: true,
+        provider: targetProvider,
+      });
+      const matched =
+        health.providers.find((p) => p.provider === targetProvider) ??
+        health.providers.find((p) => p.provider === health.default_provider) ??
+        health.providers[0];
+      const ok = matched ? matched.status === 'ready' : health.status === 'ok';
+      setAiTestResult({
+        ok,
+        provider: matched?.display_name ?? health.default_provider,
+        model: matched?.default_model ?? targetModel,
+        message:
+          matched?.message ||
+          (ok
+            ? 'AI provider is connected and ready.'
+            : 'AI provider is not configured.'),
+      });
+    } catch (err) {
+      setAiTestResult({
+        ok: false,
+        provider: targetProvider,
+        model: targetModel,
+        message: getErrorMessage(
+          err,
+          'Backend is not connected. Check VITE_API_BASE_URL.',
+        ),
+      });
+    } finally {
+      setAiTesting(false);
+    }
   };
 
   return (
@@ -431,6 +487,37 @@ export function SettingsPage(): ReactElement {
                   updateSettings({ cloudModel: event.target.value })
                 }
               />
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: '0.75rem',
+                marginTop: '0.9rem',
+              }}
+            >
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!apiReachable || aiTesting}
+                onClick={() => void handleTestAiConnection()}
+              >
+                <SparklesIcon size={14} />
+                {aiTesting ? 'Testing AI connection…' : 'Test AI connection'}
+              </Button>
+              {aiTestResult ? (
+                <div role="status" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <Badge tone={aiTestResult.ok ? 'success' : 'danger'}>
+                    {aiTestResult.ok ? 'Connected' : 'Attention Needed'}
+                  </Badge>
+                  <span style={{ fontSize: '0.86rem' }}>
+                    <strong>{aiTestResult.provider}</strong> ({aiTestResult.model}):{' '}
+                    {aiTestResult.message}
+                  </span>
+                </div>
+              ) : null}
             </div>
 
             <div className="settings-callout" role="note">
